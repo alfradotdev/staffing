@@ -3,6 +3,7 @@
 import { loopar } from 'loopar';
 import { toRows, num, setting, today } from './utils.js';
 import { clientCustomer } from './clients.js';
+import { clientPaymentTerms } from '../../staffing-billing/billing.js';
 
 const escapeHTML = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v) => `$${num(v).toFixed(2)}`;
@@ -47,7 +48,7 @@ export async function contractContext(agreement, signer) {
     client: {
       company_name: customer.customer_name || client.name,
       address,
-      payment_terms: client.payment_terms || await setting('default_payment_terms', 'Net 30'),
+      payment_terms: await clientPaymentTerms(client.name) || 'Net 30',
     },
     agreement: {
       name: agreement.name,

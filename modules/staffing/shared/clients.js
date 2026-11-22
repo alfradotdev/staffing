@@ -4,12 +4,12 @@
  * Staffing Client ↔ core Customer. A client keeps only the staffing data
  * (pipeline status, industry, website, payment terms, MSA) and a `customer`
  * link; the company name, email, phone, billing address and contacts live
- * in the Customer (apps/loopar/modules/crm) and are always read from there.
+ * in the Customer (apps/erp/modules/crm) and are always read from there.
  */
 
 import { loopar, Op, CHILD_POSITION_COLUMN } from 'loopar';
-import { createCustomer, customersByName, customerRow } from '../../../../loopar/modules/crm/customers.js';
-import { customerContacts, ensureCustomerContact } from '../../../../loopar/modules/crm/portal-access.js';
+import { createCustomer, customersByName, customerRow } from '../../../../erp/modules/crm/customers.js';
+import { customerContacts, ensureCustomerContact } from '../../../../erp/modules/crm/portal-access.js';
 
 const CLIENT = 'Staffing Client';
 

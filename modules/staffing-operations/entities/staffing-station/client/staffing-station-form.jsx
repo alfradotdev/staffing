@@ -125,8 +125,8 @@ export default function StaffingStationForm() {
   };
 
   const actions = name ? {
-    ...(active ? { thisDevice: <Button variant="secondary" onClick={useThisDevice}><TabletSmartphone className="mr-2 size-4" /> Use this device as kiosk</Button> } : {}),
-    link: <Button variant="secondary" onClick={link}><MonitorSmartphone className="mr-2 size-4" /> Link device</Button>,
+    ...(active ? { thisDevice: { label: 'Use this device as kiosk', icon: TabletSmartphone, onClick: useThisDevice } } : {}),
+    link: { label: 'Link device', icon: MonitorSmartphone, onClick: link },
   } : {};
   return <FormLayout slots={SLOTS} actions={actions} />;
 }

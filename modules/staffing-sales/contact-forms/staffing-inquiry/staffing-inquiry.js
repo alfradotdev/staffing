@@ -55,7 +55,8 @@ export default class StaffingInquiry extends ContactFormBase {
     const names = splitNames(this.services);
     if (!names.length) return [];
     const rows = await loopar.db.getAll('Service', ['name', 'title'], { name: { [Op.in]: names } });
-    return rows.map(r => r.title);
+    // "Other" is the form's own option, not a Service record.
+    return [...rows.map(r => r.title), ...(names.includes('Other') ? ['Other'] : [])];
   }
 
   /**

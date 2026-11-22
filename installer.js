@@ -2,7 +2,7 @@
 'use strict';
 
 import {CoreInstaller, loopar, Op, CHILD_POSITION_COLUMN} from 'loopar';
-import {linkPortalUser} from '../loopar/modules/crm/portal-access.js';
+import {linkPortalUser} from '../erp/modules/crm/portal-access.js';
 
 const READ = ['view', 'list', 'search'];
 
@@ -29,6 +29,18 @@ const SIGNATURES = [
 /** Core CRM documents: Sales keeps the clients' customers and contacts, the other roles read them. */
 const CUSTOMERS_WORK = ['view', 'list', 'search', 'create', 'update'].flatMap(action =>
     ['Customer', 'Customer Contact'].map(document => ({document, action})));
+
+/**
+ * Client invoices are erp Invoices (generated from approved hours): work on
+ * them, issue and send them, record and apply payments, credit them. Writing
+ * a balance off stays with whoever holds an accounting role.
+ */
+const INVOICING = [
+    ...work('Invoice', 'Payment'),
+    ...['issue', 'send', 'recordPayment', 'paymentMethods', 'cancel', 'creditNote', 'credits', 'openInvoices', 'applyCredit', 'unapplyCredit']
+        .map(action => ({document: 'Invoice', action})),
+    ...read('Item', 'Payment Method', 'Payment Terms Template', 'Tax Template'),
+];
 
 const CLIENT = 'Staffing Client';
 const OLD_CONTACT = 'Staffing Client Contact';
@@ -67,6 +79,7 @@ export default class installer extends CoreInstaller {
     async install(reinstall = false) {
         const result = await super.install(reinstall);
         await this.#migrateClientsToCustomers();
+        await this.#moveBillingToErp();
         return result;
     }
 
@@ -130,6 +143,87 @@ export default class installer extends CoreInstaller {
         } catch (e) {
             console.error('[staffing] Staffing Client → Customer migration failed:', e.message);
         }
+    }
+
+    /**
+     * One-time migration (1.13.0): client invoices are erp Invoices.
+     *
+     * - A client's payment terms (the removed select: "Net 30"…) become its
+     *   Customer's terms when a Payment Terms Template of that name exists
+     *   and the Customer has none; then the orphan column goes.
+     * - What the removed Staffing Invoice left behind goes too: its workflow
+     *   and grants, and its tables when they hold no invoices. Tables with
+     *   invoices stay (nothing reads them) and are reported.
+     * Idempotent; delete once every tenant is past 1.13.0.
+     */
+    async #moveBillingToErp() {
+        const q = () => loopar.db.qx();
+        const schema = () => q().schema;
+        try {
+            if (await schema().hasTable(CLIENT) && await schema().hasColumn(CLIENT, 'payment_terms')) {
+                const templates = await schema().hasTable('Payment Terms Template')
+                    ? new Set((await q()('Payment Terms Template').select('name')).map(t => t.name))
+                    : new Set();
+                const clients = await q()(CLIENT).select('name', 'customer', 'payment_terms');
+                for (const client of clients) {
+                    const terms = clean(client.payment_terms);
+                    if (!terms || !client.customer) continue;
+                    if (!templates.has(terms) && await this.#termsTemplate(terms)) templates.add(terms);
+                    if (!templates.has(terms)) {
+                        console.warn(`[staffing] client ${client.name}: payment terms "${terms}" have no template; set them on its Customer.`);
+                        continue;
+                    }
+                    const current = await loopar.db.getValue('Customer', 'payment_terms', client.customer, {ifNotFound: null});
+                    if (!current) await q()('Customer').where({name: client.customer}).update({payment_terms: terms});
+                }
+                await loopar.db.dropOrphanColumn(CLIENT, 'payment_terms');
+            }
+
+            for (const column of ['default_payment_terms', 'invoice_tax_rate', 'invoice_footer']) {
+                if (await schema().hasTable('Staffing Settings') && await schema().hasColumn('Staffing Settings', column)) {
+                    await loopar.db.dropOrphanColumn('Staffing Settings', column);
+                }
+            }
+
+            const OLD = ['Staffing Invoice', 'Staffing Invoice Line'];
+            if (await schema().hasTable('Workflow')) {
+                // Names matched in JS: MySQL compares case-insensitively.
+                const flows = (await q()('Workflow').select('id', 'name')).filter(w => w.name === OLD[0]);
+                if (flows.length) await q()('Workflow').whereIn('id', flows.map(w => w.id)).delete();
+            }
+            if (await schema().hasTable('Permission')) {
+                const grants = (await q()('Permission').select('id', 'document')).filter(p => OLD.includes(p.document));
+                if (grants.length) await q()('Permission').whereIn('id', grants.map(p => p.id)).delete();
+            }
+            if (await schema().hasTable(OLD[0])) {
+                const [{count}] = await q()(OLD[0]).count({count: '*'});
+                if (Number(count)) {
+                    console.warn(`[staffing] ${count} old Staffing Invoice record(s) kept in their table: invoices are erp Invoices now.`);
+                } else {
+                    for (const table of OLD) if (await schema().hasTable(table)) await schema().dropTable(table);
+                }
+            }
+        } catch (e) {
+            console.error('[staffing] moving billing to erp failed:', e.message);
+        }
+    }
+
+    /**
+     * A Payment Terms Template for an old free-text term that reads as one
+     * ("Net 45", "Due on Receipt"). Returns whether it was created.
+     */
+    async #termsTemplate(terms) {
+        if (!loopar.getRef('Payment Terms Template', false)) return false;
+        const net = /^net\s*(\d{1,3})$/i.exec(terms);
+        const credit = net ? Number(net[1]) : /^due\s+(on|upon)\s+receipt$/i.test(terms) ? 0 : null;
+        if (credit === null) return false;
+        const doc = await loopar.newDocument('Payment Terms Template', {
+            name: terms,
+            terms: [{description: 'Full amount', invoice_portion: 100, due_basis: 'Days after the invoice date', credit}],
+        });
+        doc.__KEEP_NAME__ = true;
+        await doc.save();
+        return true;
     }
 
     /** Creates the Customer of an old client row and links it. Returns the customer name. */
@@ -277,21 +371,23 @@ export default class installer extends CoreInstaller {
                 {document: 'App:staffing', action: '*'},
                 ...SIGNATURES,
                 ...CUSTOMERS_WORK,
+                ...INVOICING,
             ],
         },
         {
             name: 'Staffing Sales',
-            description: 'Sells and bills the service: website inquiries (review, convert, discard), opportunities (pipeline), rate agreements and their e-signature, client invoices, clients and their sites. Reads positions, job openings, workers and contract templates.',
+            description: 'Sells and bills the service: website inquiries (review, convert, discard), opportunities (pipeline), rate agreements and their e-signature, client invoices (generated from approved hours), clients and their sites. Reads positions, job openings, workers and contract templates.',
             is_system_role: 1,
             grants: [
                 ...work('Staffing Inquiry', 'Staffing Opportunity', 'Staffing Client', 'Staffing Site'),
                 {document: 'Staffing Inquiry', action: 'transition'},
                 {document: 'Staffing Opportunity', action: 'transition'},
-                ...work('Staffing Rate Agreement', 'Staffing Invoice'),
+                ...work('Staffing Rate Agreement'),
                 ...CUSTOMERS_WORK,
                 {document: 'Staffing Rate Agreement', action: 'transition'},
-                {document: 'Staffing Invoice', action: 'transition'},
-                {document: 'Staffing Invoice', action: 'generate'},
+                ...read('Staffing Timesheet'),
+                {document: 'Staffing Timesheet', action: 'generateInvoices'},
+                ...INVOICING,
                 ...read('Staffing Position', 'Staffing Job Opening', 'Staffing Worker', 'Staffing Shift', 'Staffing Contract Template'),
                 ...SIGNATURES,
             ],

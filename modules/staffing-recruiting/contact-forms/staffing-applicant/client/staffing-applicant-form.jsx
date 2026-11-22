@@ -4,7 +4,6 @@ import { useForm, FormLayout } from '@loopar/form';
 import { useFormValues } from '@form-context';
 import { useDocument, useViewOptions } from '@loopar/document';
 import { loopar } from 'loopar';
-import { Button } from '@cn/components/ui/button';
 import { Check, ExternalLink } from 'lucide-react';
 import { cn } from '@cn/lib/utils';
 
@@ -91,11 +90,7 @@ export default function StaffingApplicantForm({ children }) {
   const worker = getValue('worker');
 
   const actions = worker ? {
-    openWorker: (
-      <Button variant="link" onClick={(e) => { e.preventDefault(); loopar.navigate(workerUrl(worker)); }}>
-        <ExternalLink className="mr-2" /> Open worker
-      </Button>
-    ),
+    openWorker: { label: 'Open worker', icon: ExternalLink, to: workerUrl(worker), group: 'open' },
   } : {};
 
   return <FormLayout slots={SLOTS} actions={actions}>{children}</FormLayout>;

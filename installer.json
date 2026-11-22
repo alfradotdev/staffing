@@ -1,7 +1,10 @@
 {
   "App": {
     "name": "staffing",
-    "version": "1.12.2"
+    "version": "1.13.0",
+    "requires": [
+      "erp"
+    ]
   },
   "documents": {
     "Builder:Desk Page Builder": {
@@ -16,7 +19,7 @@
     "App:staffing": {
       "name": "staffing",
       "description": "Staffing — Fleet & operations staffing (demo)",
-      "version": "1.12.2",
+      "version": "1.13.0",
       "autor": "alfredrz2012@gmail.com",
       "icon": "Bus",
       "logo": "",
@@ -42,7 +45,8 @@
       "opacity": "",
       "menu_items": [],
       "menu_actions": [],
-      "theme": ""
+      "theme": "",
+      "requires": "erp"
     },
     "Module:staffing": {
       "name": "staffing",
@@ -90,12 +94,6 @@
       "app_name": "staffing",
       "icon": "Receipt",
       "in_sidebar": 1
-    },
-    "Entity:Staffing Invoice": {
-      "__root__": "/apps/staffing/modules/staffing-billing/entities/staffing-invoice"
-    },
-    "Entity:Staffing Invoice Line": {
-      "__root__": "/apps/staffing/modules/staffing-billing/entities/staffing-invoice-line"
     },
     "Entity:Staffing Timesheet": {
       "__root__": "/apps/staffing/modules/staffing-billing/entities/staffing-timesheet"
@@ -1011,102 +1009,6 @@
           "system_only": 0
         }
       ]
-    },
-    "Workflow:Staffing Invoice": {
-      "name": "Staffing Invoice",
-      "document": "Staffing Invoice",
-      "state_field": "status",
-      "app": "staffing",
-      "active": 1,
-      "states": [
-        {
-          "parent_document": "Workflow",
-          "name": "W7IP617vciROAZ1",
-          "state": "Draft",
-          "color": "gray",
-          "is_initial": 1,
-          "is_final": 0,
-          "show_on_board": 1,
-          "public_label": ""
-        },
-        {
-          "parent_document": "Workflow",
-          "name": "rODeT7x4H694y60",
-          "state": "Sent",
-          "color": "blue",
-          "is_initial": 0,
-          "is_final": 0,
-          "show_on_board": 1,
-          "public_label": ""
-        },
-        {
-          "parent_document": "Workflow",
-          "name": "tJrwdWBIXG4v2l6",
-          "state": "Paid",
-          "color": "green",
-          "is_initial": 0,
-          "is_final": 1,
-          "show_on_board": 1,
-          "public_label": ""
-        },
-        {
-          "parent_document": "Workflow",
-          "name": "FE796da7sONiXWB",
-          "state": "Void",
-          "color": "red",
-          "is_initial": 0,
-          "is_final": 1,
-          "show_on_board": 1,
-          "public_label": ""
-        }
-      ],
-      "transitions": [
-        {
-          "parent_document": "Workflow",
-          "name": "N2PZRSGMEAHBLJW",
-          "action": "Mark sent",
-          "from_state": "Draft",
-          "to_state": "Sent",
-          "allowed_roles": "Staffing Sales, Staffing Manager",
-          "required_fields": "",
-          "method": "",
-          "confirm": "Mark the invoice as sent to the client?",
-          "notify": "None",
-          "style": "primary",
-          "allow_submitter": 0,
-          "system_only": 0
-        },
-        {
-          "parent_document": "Workflow",
-          "name": "SW6PDx26QX8v9iN",
-          "action": "Mark paid",
-          "from_state": "Sent",
-          "to_state": "Paid",
-          "allowed_roles": "Staffing Sales, Staffing Manager",
-          "required_fields": "",
-          "method": "",
-          "confirm": "Record the invoice as fully paid?",
-          "notify": "None",
-          "style": "primary",
-          "allow_submitter": 0,
-          "system_only": 0
-        },
-        {
-          "parent_document": "Workflow",
-          "name": "QJQs20E8wBCpv21",
-          "action": "Void",
-          "from_state": "Draft,Sent",
-          "to_state": "Void",
-          "allowed_roles": "Staffing Manager",
-          "required_fields": "notes",
-          "method": "",
-          "confirm": "Void the invoice? Its hours become billable again.",
-          "notify": "None",
-          "style": "destructive",
-          "allow_submitter": 0,
-          "system_only": 0
-        }
-      ]
     }
   },
   "postInstaller": {
@@ -1116,8 +1018,6 @@
     "Entity:Staffing Process": "link",
     "Entity:Staffing Process Stage": "link",
     "Entity:Staffing Settings": "link",
-    "Entity:Staffing Invoice": "link",
-    "Entity:Staffing Invoice Line": "link",
     "Entity:Staffing Timesheet": "link",
     "Entity:Staffing Timesheet Line": "link",
     "Entity:Staffing Shift": "link",
@@ -1139,7 +1039,6 @@
     "Workflow:Staffing Inquiry": "link",
     "Workflow:Staffing Opportunity": "link",
     "Workflow:Staffing Rate Agreement": "link",
-    "Workflow:Staffing Timesheet": "link",
-    "Workflow:Staffing Invoice": "link"
+    "Workflow:Staffing Timesheet": "link"
   }
 }

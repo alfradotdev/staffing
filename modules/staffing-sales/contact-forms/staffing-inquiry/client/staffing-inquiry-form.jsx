@@ -5,11 +5,12 @@ import { useForm, FormLayout } from '@loopar/form';
 import { useFormValues } from '@form-context';
 import { useDocument, useViewOptions } from '@loopar/document';
 import { loopar } from 'loopar';
-import { Button } from '@cn/components/ui/button';
 import { Check, ExternalLink } from 'lucide-react';
 import { cn } from '@cn/lib/utils';
 
 const opportunityUrl = (name) => `/desk/Staffing Opportunity/update?name=${encodeURIComponent(name)}`;
+// Not a Service record: stored as is, for needs outside the published services.
+const OTHER = 'Other';
 const splitNames = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
 /**
@@ -100,6 +101,24 @@ function ServicesPicker({ data = {} }) {
               </button>
             );
           })}
+          {[OTHER].map((name) => {
+            const on = selected.includes(name);
+            return (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggle(name)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors',
+                  on ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-accent'
+                )}
+              >
+                {on && <Check className="size-3.5" />}
+                {name}
+              </button>
+            );
+          })}
         </div>
       )}
       <p className="text-sm text-muted-foreground">Pick the services you are interested in. Not sure? Tell us in the description.</p>
@@ -120,9 +139,8 @@ export default function StaffingInquiryForm({ children }) {
   const { getValue } = useForm();
   const opportunity = getValue('opportunity');
 
-  const go = (e) => { e.preventDefault(); loopar.navigate(opportunityUrl(opportunity)); };
   const actions = opportunity
-    ? { openOpportunity: <Button variant="link" onClick={go}><ExternalLink className="mr-2" /> Open opportunity</Button> }
+    ? { openOpportunity: { label: 'Open opportunity', icon: ExternalLink, to: opportunityUrl(opportunity), group: 'open' } }
     : {};
 
   return <FormLayout slots={SLOTS} actions={actions}>{children}</FormLayout>;

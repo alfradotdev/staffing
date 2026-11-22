@@ -76,8 +76,8 @@ export default function StaffingWorkerForm() {
   };
 
   const actions = {};
-  if (name) actions.clockLink = <Button variant="secondary" onClick={sendLink}><Smartphone className="mr-2 size-4" /> Clock link</Button>;
-  if (name && badge) actions.badge = <Button variant="secondary" onClick={badgeDialog}><IdCard className="mr-2 size-4" /> Badge</Button>;
+  if (name) actions.clockLink = { label: 'Clock link', icon: Smartphone, onClick: sendLink };
+  if (name && badge) actions.badge = { label: 'Badge', icon: IdCard, onClick: badgeDialog };
 
   return <FormLayout actions={actions} />;
 }
