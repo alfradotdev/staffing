@@ -7,7 +7,7 @@ import { loopar } from 'loopar';
 import { Check, ExternalLink } from 'lucide-react';
 import { cn } from '@cn/lib/utils';
 
-const workerUrl = (name) => `/desk/Staffing Worker/update?name=${encodeURIComponent(name)}`;
+const applicantUrl = (name) => `/desk/Job Applicant/update?name=${encodeURIComponent(name)}`;
 const splitValues = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 const lines = (v) => String(v || '').split('\n').map((s) => s.trim()).filter(Boolean);
 
@@ -79,18 +79,18 @@ function AreasPicker({ data = {} }) {
 const SLOTS = { areas_of_interest: AreasPicker };
 
 /**
- * Pipeline actions (Screening, Interview, Hire…) come from the workflow.
- * This view adds the areas picker and a shortcut to the hired worker.
+ * The hiring pipeline (Screening, Interview, Hire…) is the erp Job
+ * Applicant: this view adds the areas picker and a shortcut to it.
  * `children` must be passed through: the website's contact_form element
  * renders this same component and injects the honeypot, captcha and Send
  * button as children.
  */
 export default function StaffingApplicantForm({ children }) {
   const { getValue } = useForm();
-  const worker = getValue('worker');
+  const applicant = getValue('job_applicant');
 
-  const actions = worker ? {
-    openWorker: { label: 'Open worker', icon: ExternalLink, to: workerUrl(worker), group: 'open' },
+  const actions = applicant ? {
+    openApplicant: { label: 'Open job applicant', icon: ExternalLink, to: applicantUrl(applicant), group: 'open' },
   } : {};
 
   return <FormLayout slots={SLOTS} actions={actions}>{children}</FormLayout>;

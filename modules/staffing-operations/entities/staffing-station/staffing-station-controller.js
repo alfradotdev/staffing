@@ -1,6 +1,7 @@
 'use strict';
 
 import { BaseController, loopar } from 'loopar';
+import { siteName } from '../../../staffing/shared/sites.js';
 import { HEARTBEAT_MINUTES, issueDeviceLink, linkThisDevice, pairDevice, rememberDevice, stationOfDevice, stationStages, identifyWorker, unitInfo, recordEvent, stationToday } from '../../../staffing/shared/stations.js';
 
 /**
@@ -29,7 +30,7 @@ export default class StaffingStationController extends BaseController {
   }
 
   async #kiosk(station) {
-    const site = await loopar.db.getValue('Staffing Site', 'site_name', station.site, { ifNotFound: station.site });
+    const site = await siteName(station.site);
     const { here } = await stationStages(station);
     return {
       station: { name: station.name, station_name: station.station_name, site, process: station.process, stages: here },

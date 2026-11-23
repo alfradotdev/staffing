@@ -2,6 +2,7 @@
 
 import { BaseController, loopar } from 'loopar';
 import { issueClockLink, workerByToken, workerShifts, clock } from '../../../staffing/shared/attendance.js';
+import { workerWithEmployee } from '../../../staffing/shared/workers.js';
 
 /**
  * Mobile clock: public actions authenticate with the worker's personal link
@@ -16,6 +17,14 @@ export default class StaffingWorkerController extends BaseController {
     return await issueClockLink(this.name);
   }
 
+  /** Who the worker is (its employee's name and email), for the badge and the clock-link dialog. */
+  async actionIdentity() {
+    const worker = await workerWithEmployee(this.name || this.query?.name);
+    if (!worker) loopar.throw({ code: 404, message: 'Worker not found.' });
+    // Data endpoint: no `message` key, so the client keeps the payload.
+    return { name: worker.name, full_name: worker.full_name || worker.name, email: worker.email || null, badge_code: worker.badge_code };
+  }
+
   async #worker() {
     const worker = await workerByToken(this.data?.token || this.query?.token);
     if (!worker) loopar.throw({ code: 404, message: 'This clock link is not valid. Ask your supervisor for a new one.' });
@@ -24,7 +33,7 @@ export default class StaffingWorkerController extends BaseController {
 
   async #state(worker) {
     return {
-      worker: { name: worker.name, full_name: worker.preferred_name || worker.full_name },
+      worker: { name: worker.name, full_name: worker.display_name },
       shifts: await workerShifts(worker),
       now: new Date().toISOString(),
     };

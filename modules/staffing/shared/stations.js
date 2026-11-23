@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { loopar, Op } from 'loopar';
 import { addDays, today, num, toRows, parseDateTime, childRows, round2 } from './utils.js';
 import { sha256, requestOrigin, kioskPath } from './attendance.js';
-import { shiftWindow } from '../../staffing-operations/entities/staffing-shift/staffing-shift.js';
+import { workerNames, workerWithEmployee } from './workers.js';
 
 /** Page of the station kiosk; a website menu row (router only) points at it. */
 export const STATION_PAGE = 'Staffing Station Kiosk';
@@ -153,22 +153,25 @@ export async function stationStages(station) {
 /** Worker by badge, and the shift they are clocked in to at the station's site (when required). */
 export async function identifyWorker(station, badge) {
   const code = normalizeCode(badge);
-  const [row] = code ? await loopar.db.getAll('Staffing Worker', ['name', 'full_name', 'preferred_name', 'status'], { badge_code: code }) : [];
-  if (!row || !['Active', 'Onboarding'].includes(row.status)) loopar.throw('Badge not recognized.');
+  const [found] = code ? await loopar.db.getAll('Staffing Worker', ['name'], { badge_code: code }) : [];
+  const row = found ? await workerWithEmployee(found.name) : null;
+  if (!row?.working) loopar.throw('Badge not recognized.');
 
   const shift = await activeShift(row.name, station.site);
-  if (!shift && isOn(station.require_clock_in)) loopar.throw(`${row.preferred_name || row.full_name}: clock in to your shift at this site first.`);
-  return { worker: row.name, full_name: row.preferred_name || row.full_name, shift };
+  if (!shift && isOn(station.require_clock_in)) loopar.throw(`${row.display_name}: clock in to your shift at this site first.`);
+  return { worker: row.name, full_name: row.display_name, shift };
 }
 
 /** The shift at `site` the worker is Checked In to right now, if any. */
 async function activeShift(worker, site) {
   const date = today();
-  const shifts = await loopar.db.getAll('Staffing Shift', ['id', 'name', 'shift_date', 'start_time', 'end_time'],
-    { site, shift_date: { [Op.between]: [addDays(date, -1), date] }, status: { [Op.ne]: 'Cancelled' } });
+  const location = await loopar.db.getValue('Staffing Site', 'customer_address', site, { ifNotFound: null });
+  if (!location) return null;
+  const shifts = await loopar.db.getAll('Shift', ['id', 'name', 'shift_date', 'start_time', 'end_time'],
+    { location, shift_date: { [Op.between]: [addDays(date, -1), date] }, status: { [Op.ne]: 'Cancelled' } });
   for (const s of shifts) {
-    const seat = (await childRows('Staffing Shift Assignment', 'Staffing Shift', s.id, ['worker', 'status']))
-      .find((a) => a.worker === worker && a.status === 'Checked In');
+    const seat = (await childRows('Shift Assignment', 'Shift', s.id, ['employee', 'status']))
+      .find((a) => a.employee === worker && a.status === 'Checked In');
     if (seat) return s.name;
   }
   return null;
@@ -247,10 +250,7 @@ export async function stationToday(station) {
     byStage[e.stage] = (byStage[e.stage] || 0) + 1;
     byWorker[e.worker] = (byWorker[e.worker] || 0) + 1;
   }
-  const names = Object.keys(byWorker).length
-    ? Object.fromEntries((await loopar.db.getAll('Staffing Worker', ['name', 'full_name', 'preferred_name'], { name: { [Op.in]: Object.keys(byWorker) } }))
-      .map((w) => [w.name, w.preferred_name || w.full_name]))
-    : {};
+  const names = Object.fromEntries(await workerNames(Object.keys(byWorker)));
   return {
     events: events.length,
     by_stage: byStage,

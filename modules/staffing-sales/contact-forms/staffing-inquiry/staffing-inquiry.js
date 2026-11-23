@@ -42,7 +42,12 @@ export default class StaffingInquiry extends ContactFormBase {
   async #proposedLines() {
     const services = splitNames(this.services);
     if (!services.length) return [];
-    const positions = await loopar.db.getAll('Staffing Position', ['name'], { service: { [Op.in]: services }, active: 1 });
+    const sold = await loopar.db.getAll('Staffing Position', ['name'], { service: { [Op.in]: services } });
+    // Active is the erp Job Position's (same name).
+    const active = sold.length
+      ? new Set((await loopar.db.getAll('Job Position', ['name'], { name: { [Op.in]: sold.map((p) => p.name) }, active: 1 })).map((p) => p.name))
+      : new Set();
+    const positions = sold.filter((p) => active.has(p.name));
     const headcount = parseInt(this.headcount) || 0;
     return positions.map(({ name }) => ({
       position: name,
@@ -89,7 +94,7 @@ export default class StaffingInquiry extends ContactFormBase {
 
   /**
    * Workflow method of the Create opportunity transition: creates the
-   * Staffing Opportunity (and the client, if new) and links it.
+   * Staffing Opportunity with its erp Opportunity (and the client, if new) and links it.
    */
   async createOpportunity() {
     const navigate = (name) => ({ opportunity: name, navigate: `/desk/Staffing Opportunity/update?name=${encodeURIComponent(name)}` });
@@ -106,22 +111,22 @@ export default class StaffingInquiry extends ContactFormBase {
       this.location && `Location: ${this.location}`,
       this.headcount && `Headcount: ${this.headcount}`,
       this.start_date && `Expected start: ${this.start_date}`,
-      '',
-      this.message,
-    ].filter(v => v !== undefined && v !== null && v !== false && v !== 0).join('\n');
+    ].filter(Boolean).concat(this.message ? ['', this.message] : []).join('\n');
 
     const opportunity = await loopar.newDocument('Staffing Opportunity', {
-      title: [this.company_name, titles.length === 1 ? titles[0] : titles.length ? 'Multiple services' : null]
-        .filter(Boolean).join(' — '),
       client: await this.#findOrCreateClient(),
-      stage: 'New',
-      source: 'Website',
-      owner: loopar.auth.user() || null,
       expected_start: this.start_date || null,
       inquiry: this.name,
       lines: await this.#proposedLines(),
-      notes: details,
     });
+    // The deal itself (title, source, owner, notes) is its erp Opportunity.
+    opportunity.opportunityDefaults = {
+      title: [this.company_name, titles.length === 1 ? titles[0] : titles.length ? 'Multiple services' : null]
+        .filter(Boolean).join(' — '),
+      source: 'Website',
+      owner: loopar.auth.user() || null,
+      notes: details,
+    };
     await opportunity.save();
 
     this.opportunity = opportunity.name;

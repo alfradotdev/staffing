@@ -1,8 +1,9 @@
 
 'use strict';
 
-import {CoreInstaller, loopar, Op, CHILD_POSITION_COLUMN} from 'loopar';
-import {linkPortalUser} from '../erp/modules/crm/portal-access.js';
+import {CoreInstaller, loopar, Op, CHILD_POSITION_COLUMN, grantWorkflowRoles} from 'loopar';
+import {movePeopleToErp} from './migrations/people-to-erp.js';
+import {moveOpportunitiesToErp} from './migrations/opportunities-to-erp.js';
 
 const READ = ['view', 'list', 'search'];
 
@@ -19,16 +20,45 @@ const WORK = ['view', 'list', 'search', 'create', 'update', 'print', 'history', 
 // itself narrows each transition to its allowed roles.
 const work = (...documents) => documents.flatMap(document => WORK.map(action => ({document, action})));
 
-/** E-signature requests sent for rate agreements: read them, resend the link or revoke it. */
+/** E-signature requests sent for the rate contracts: read them, resend the link or revoke it. */
 const SIGNATURES = [
     ...read('Signature Request'),
     {document: 'Signature Request', action: 'resend'},
     {document: 'Signature Request', action: 'revoke'},
 ];
 
-/** Core CRM documents: Sales keeps the clients' customers and contacts, the other roles read them. */
+/** erp CRM documents: Sales keeps the clients' customers, contacts and places (the sites' locations), the other roles read them. */
 const CUSTOMERS_WORK = ['view', 'list', 'search', 'create', 'update'].flatMap(action =>
-    ['Customer', 'Customer Contact'].map(document => ({document, action})));
+    ['Customer', 'Customer Contact', 'Customer Address'].map(document => ({document, action})));
+
+/**
+ * People are erp hr documents. Recruiting hires (openings, applicants,
+ * employees and their documents); supervisors schedule shifts and submit
+ * timesheets; the workflows keep approving, exporting and reopening for a
+ * manager (see #grantWorkflows).
+ */
+const HIRING = [
+    ...work('Job Opening', 'Job Applicant', 'Employee', 'Employee Document'),
+    {document: 'Job Applicant', action: 'transition'},
+    ...read('Job Position', 'Employee Document Type'),
+];
+const SCHEDULING = [
+    ...work('Shift', 'Timesheet', 'Employee Document'),
+    {document: 'Timesheet', action: 'transition'},
+    {document: 'Timesheet', action: 'generateWeek'},
+    ...read('Employee', 'Job Position', 'Employee Document Type'),
+];
+const HR_ALL = [
+    ...['Employee', 'Employee Document', 'Employee Document Type', 'Job Position', 'Job Opening', 'Job Applicant', 'Shift', 'Timesheet', 'HR Settings']
+        .map(document => ({document, action: '*'})),
+];
+
+/** Rate agreements are signed as erp Contracts (from the erp Contract Templates). */
+const CONTRACTS = [
+    ...work('Contract'),
+    {document: 'Contract', action: 'transition'},
+    ...read('Contract Template'),
+];
 
 /**
  * Client invoices are erp Invoices (generated from approved hours): work on
@@ -43,6 +73,8 @@ const INVOICING = [
 ];
 
 const CLIENT = 'Staffing Client';
+const SETTINGS = 'Staffing Settings';
+const SINGLE_VALUES = 'Document Single Values';
 const OLD_CONTACT = 'Staffing Client Contact';
 /** Staffing Client columns that moved to the core Customer (1.12.0), old → Customer field. */
 const MOVED_COLUMNS = {
@@ -80,7 +112,29 @@ export default class installer extends CoreInstaller {
         const result = await super.install(reinstall);
         await this.#migrateClientsToCustomers();
         await this.#moveBillingToErp();
+        await this.#moveCompanyToCore();
+        await this.#moveSitesToErp();
+        await this.#moveContractsToErp();
+        await movePeopleToErp();
+        await moveOpportunitiesToErp();
+        await this.#grantWorkflows();
         return result;
+    }
+
+    /**
+     * The erp workflows keep a manager's moves for the erp's own manager
+     * roles; the agency's manager runs them too. Idempotent.
+     */
+    async #grantWorkflows() {
+        const manager = ['Staffing Manager'];
+        try {
+            await grantWorkflowRoles('Contract', {Activate: manager, Revise: manager, Terminate: manager, Expire: manager});
+            await grantWorkflowRoles('Timesheet', {Approve: manager, Reject: manager, 'Mark exported': manager});
+            await grantWorkflowRoles('Job Applicant', {Reopen: manager});
+            await grantWorkflowRoles('Opportunity', {Reopen: manager});
+        } catch (e) {
+            console.error('[staffing] workflow roles not granted:', e.message);
+        }
     }
 
     /**
@@ -179,11 +233,8 @@ export default class installer extends CoreInstaller {
                 await loopar.db.dropOrphanColumn(CLIENT, 'payment_terms');
             }
 
-            for (const column of ['default_payment_terms', 'invoice_tax_rate', 'invoice_footer']) {
-                if (await schema().hasTable('Staffing Settings') && await schema().hasColumn('Staffing Settings', column)) {
-                    await loopar.db.dropOrphanColumn('Staffing Settings', column);
-                }
-            }
+            // Settings is a single: its values are rows of Document Single Values.
+            await this.#dropSettingValues(['default_payment_terms', 'invoice_tax_rate', 'invoice_footer']);
 
             const OLD = ['Staffing Invoice', 'Staffing Invoice Line'];
             if (await schema().hasTable('Workflow')) {
@@ -224,6 +275,255 @@ export default class installer extends CoreInstaller {
         doc.__KEEP_NAME__ = true;
         await doc.save();
         return true;
+    }
+
+    /**
+     * One-time migration (1.14.0): the company identity (name, phone, email,
+     * address) moved from Staffing Settings to the core Company, which
+     * contracts and emails read. Only empty Company fields are filled; the
+     * old address (one text) becomes the Company street address. Then the
+     * old columns are dropped. Idempotent.
+     */
+    async #moveCompanyToCore() {
+        const MOVED = {company_name: 'company_name', phone: 'phone', email: 'email', company_address: 'address'};
+        try {
+            const old = await this.#settingValues(Object.keys(MOVED));
+            if (!Object.keys(old).length) return;
+            const values = Object.fromEntries(Object.entries(old).map(([c, v]) => [MOVED[c], String(v ?? '').trim()]).filter(([, v]) => v));
+            if (Object.keys(values).length && loopar.getRef('Company', false)) {
+                const company = await loopar.getDocument('Company');
+                let changed = false;
+                for (const [field, value] of Object.entries(values)) {
+                    if (!String(company[field] ?? '').trim()) {
+                        company[field] = value;
+                        changed = true;
+                    }
+                }
+                if (changed) await company.save({validate: false});
+            }
+            await this.#dropSettingValues(Object.keys(MOVED));
+        } catch (e) {
+            console.error('[staffing] moving the company to the core Company failed:', e.message);
+        }
+    }
+
+    /**
+     * One-time migration (1.14.0): a Staffing Site keeps its staffing data
+     * (client, status, geofence) and links an erp Customer Address of the
+     * client's Customer, which holds the place: the site name becomes its
+     * title, address and coordinates move as they are, the on-site contact
+     * and access notes go to its notes. The old columns are dropped only
+     * when every site has its address; otherwise the next update retries.
+     * Idempotent.
+     */
+    async #moveSitesToErp() {
+        const q = () => loopar.db.qx();
+        const schema = () => q().schema;
+        const SITE = 'Staffing Site';
+        const OLD = ['site_name', 'address', 'city', 'state', 'zip_code', 'latitude', 'longitude', 'site_contact', 'access_notes'];
+        try {
+            if (!(await schema().hasTable(SITE)) || !(await schema().hasColumn(SITE, 'site_name')) || !loopar.getRef('Customer Address', false)) return;
+            const columns = [];
+            for (const column of OLD) if (await schema().hasColumn(SITE, column)) columns.push(column);
+            const sites = await q()(SITE).select('id', 'name', 'client', 'customer_address', ...columns);
+
+            let failed = 0;
+            for (const site of sites) {
+                if (site.customer_address) continue;
+                try {
+                    const customer = site.client ? await loopar.db.getValue(CLIENT, 'customer', site.client, {ifNotFound: null}) : null;
+                    if (!customer) throw new Error('its client has no Customer');
+                    const notes = [
+                        clean(site.site_contact) ? `On-site contact: ${clean(site.site_contact)}` : null,
+                        String(site.access_notes ?? '').trim() || null,
+                    ].filter(Boolean).join('\n');
+                    const number = (v) => v === null || v === undefined || v === '' ? null : Number(v);
+                    const place = await loopar.newDocument('Customer Address');
+                    Object.assign(place, {
+                        title: clean(site.site_name) || site.name,
+                        customer,
+                        address_type: 'Service Location',
+                        active: 1,
+                        address: clean(site.address) || null,
+                        city: clean(site.city) || null,
+                        state: clean(site.state) || null,
+                        zip_code: clean(site.zip_code) || null,
+                        latitude: number(site.latitude),
+                        longitude: number(site.longitude),
+                        notes: notes || null,
+                    });
+                    await place.save({validate: false});
+                    await q()(SITE).where({id: site.id}).update({customer_address: place.name});
+                } catch (e) {
+                    failed++;
+                    console.error(`[staffing] site ${site.name} not moved to a Customer Address:`, e.message);
+                }
+            }
+            if (failed) return;
+            for (const column of columns) await loopar.db.dropOrphanColumn(SITE, column);
+        } catch (e) {
+            console.error('[staffing] moving the sites to erp failed:', e.message);
+        }
+    }
+
+    /**
+     * One-time migration (1.14.0): contracts are erp Contracts.
+     *
+     * - Every Staffing Contract Template becomes a Contract Template (kind
+     *   "Master Services Agreement" → "Master Agreement"); the placeholders
+     *   that changed name are rewritten ({{client.*}} → {{customer.*}},
+     *   {{agreement.title|valid_from|valid_to}} → {{contract.*}}).
+     * - Every Rate Agreement gets its Contract with what it held: title,
+     *   state, validity, signer, signature (its request now points to the
+     *   contract) and whether it carried the MSA.
+     * - A client whose MSA was signed outside its agreements keeps it as an
+     *   Active "Master Services Agreement" contract.
+     *
+     * The old template table, agreement and client columns, workflow and
+     * grants are removed only when nothing failed. Idempotent.
+     */
+    async #moveContractsToErp() {
+        const q = () => loopar.db.qx();
+        const schema = () => q().schema;
+        const AGREEMENT = 'Staffing Rate Agreement';
+        const OLD_TEMPLATE = 'Staffing Contract Template';
+        const AGREEMENT_COLUMNS = ['title', 'status', 'valid_from', 'valid_to', 'signer_name', 'signer_email', 'signature_request', 'signed_at', 'includes_msa'];
+        const KIND = {'Master Services Agreement': 'Master Agreement', 'Rate Schedule': 'Rate Schedule'};
+        const PLACEHOLDERS = {
+            'client.company_name': 'customer.name', 'client.address': 'customer.address', 'client.payment_terms': 'customer.payment_terms',
+            'agreement.title': 'contract.title', 'agreement.valid_from': 'contract.valid_from', 'agreement.valid_to': 'contract.valid_to',
+        };
+        const rewrite = (text) => String(text ?? '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, path) => PLACEHOLDERS[path] ? `{{${PLACEHOLDERS[path]}}}` : match);
+        const day = (v) => v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null;
+        if (!loopar.getRef('Contract', false)) return;
+
+        let failed = 0;
+        try {
+            // Templates first: the contracts take the active Rate Schedule.
+            if (await schema().hasTable(OLD_TEMPLATE)) {
+                for (const row of await q()(OLD_TEMPLATE).select('*')) {
+                    try {
+                        if (await loopar.db.getRow('Contract Template', row.name, ['name'], {ifNotFound: null}).catch(() => null)) continue;
+                        const doc = await loopar.newDocument('Contract Template', {
+                            name: row.name, kind: KIND[row.kind] || 'Other', active: loopar.utils.trueValue(row.active) ? 1 : 0,
+                            sign_once: row.kind === 'Master Services Agreement' ? 1 : 0,
+                            document_title: rewrite(row.document_title), body: rewrite(row.body),
+                        });
+                        doc.__KEEP_NAME__ = true;
+                        await doc.save({validate: false});
+                    } catch (e) {
+                        failed++;
+                        console.error(`[staffing] contract template ${row.name} not moved:`, e.message);
+                    }
+                }
+            }
+
+            const oldAgreements = await schema().hasTable(AGREEMENT) && await schema().hasColumn(AGREEMENT, 'valid_from');
+            if (oldAgreements) {
+                const columns = [];
+                for (const column of AGREEMENT_COLUMNS) if (await schema().hasColumn(AGREEMENT, column)) columns.push(column);
+                const schedule = (await q()('Contract Template').where({kind: 'Rate Schedule', active: 1}).first('name'))?.name || null;
+                const signOnce = (await q()('Contract Template').where({sign_once: 1, active: 1}).first('name'))?.name || null;
+                for (const row of await q()(AGREEMENT).select('id', 'name', 'client', 'site', 'contract', ...columns)) {
+                    if (row.contract) continue;
+                    try {
+                        await loopar.db.withTransaction(async () => {
+                            const customer = await loopar.db.getValue(CLIENT, 'customer', row.client, {ifNotFound: null});
+                            if (!customer) throw new Error('its client has no Customer');
+                            const address = row.site ? await loopar.db.getValue('Staffing Site', 'customer_address', row.site, {ifNotFound: null}) : null;
+                            const status = ['Draft', 'Pending Signature', 'Active', 'Expired'].includes(row.status) ? row.status : 'Draft';
+                            const contract = await loopar.newDocument('Contract', {
+                                title: clean(row.title) || `${row.name} rates`, customer, address, template: schedule, status,
+                                valid_from: day(row.valid_from) || day(new Date()), valid_to: day(row.valid_to),
+                                signer_name: row.signer_name || null, signer_email: row.signer_email || null,
+                                signature_request: row.signature_request || null, signed_at: row.signed_at || null,
+                                base_templates: loopar.utils.trueValue(row.includes_msa) ? signOnce : null,
+                                generator_document: AGREEMENT, generator_name: row.name,
+                            });
+                            await contract.save({validate: false});
+                            // A new record starts in the workflow's first state: the old one is set as it was.
+                            await q()('Contract').where({name: contract.name}).update({status});
+                            await q()(AGREEMENT).where({id: row.id}).update({contract: contract.name});
+                            // The signer's link now answers to the contract.
+                            await q()('Signature Request').where({document: AGREEMENT, document_name: row.name})
+                                .update({document: 'Contract', document_name: contract.name});
+                        });
+                    } catch (e) {
+                        failed++;
+                        console.error(`[staffing] rate agreement ${row.name} not moved to a Contract:`, e.message);
+                    }
+                }
+            }
+
+            // An MSA signed on its own (not carried by a migrated agreement) stays signed.
+            if (await schema().hasTable(CLIENT) && await schema().hasColumn(CLIENT, 'msa_signed_at')) {
+                const master = (await q()('Contract Template').where({sign_once: 1, active: 1}).first('name'))?.name || null;
+                const msaRequest = await schema().hasColumn(CLIENT, 'msa_signature');
+                for (const client of await q()(CLIENT).select('name', 'customer', 'msa_signed_at', ...(msaRequest ? ['msa_signature'] : [])).whereNotNull('msa_signed_at')) {
+                    try {
+                        if (!client.customer) throw new Error('it has no Customer');
+                        const carried = await q()('Contract').where({customer: client.customer}).whereIn('status', ['Active', 'Expired'])
+                            .where((b) => b.where('base_templates', master).orWhere('template', master)).first('name');
+                        if (carried) continue;
+                        const contract = await loopar.newDocument('Contract', {
+                            title: 'Master Services Agreement', customer: client.customer, template: master, status: 'Active',
+                            valid_from: day(client.msa_signed_at), signed_at: client.msa_signed_at,
+                            signature_request: client.msa_signature || null,
+                        });
+                        await contract.save({validate: false});
+                        await q()('Contract').where({name: contract.name}).update({status: 'Active'});
+                    } catch (e) {
+                        failed++;
+                        console.error(`[staffing] MSA of client ${client.name} not moved to a Contract:`, e.message);
+                    }
+                }
+            }
+
+            if (failed) return;
+            if (oldAgreements) {
+                for (const column of AGREEMENT_COLUMNS) if (await schema().hasColumn(AGREEMENT, column)) await loopar.db.dropOrphanColumn(AGREEMENT, column);
+            }
+            for (const column of ['msa_signed_at', 'msa_signature']) {
+                if (await schema().hasTable(CLIENT) && await schema().hasColumn(CLIENT, column)) await loopar.db.dropOrphanColumn(CLIENT, column);
+            }
+            await this.#dropWorkflow(AGREEMENT);
+            if (await schema().hasTable('Permission')) {
+                const grants = (await q()('Permission').select('id', 'document')).filter(p => p.document === OLD_TEMPLATE);
+                if (grants.length) await q()('Permission').whereIn('id', grants.map(p => p.id)).delete();
+            }
+            if (await schema().hasTable(OLD_TEMPLATE)) await schema().dropTable(OLD_TEMPLATE);
+        } catch (e) {
+            console.error('[staffing] moving the contracts to erp failed:', e.message);
+        }
+    }
+
+    /** Stored values of Staffing Settings fields (a single: rows of Document Single Values), as { field: value }. */
+    async #settingValues(fields) {
+        const q = () => loopar.db.qx();
+        if (!(await q().schema.hasTable(SINGLE_VALUES))) return {};
+        const rows = await q()(SINGLE_VALUES).where({document: SETTINGS}).whereIn('field', fields).select('field', 'value');
+        return Object.fromEntries(rows.map(r => [r.field, r.value]));
+    }
+
+    /** Removes the stored values of Staffing Settings fields the app no longer has. */
+    async #dropSettingValues(fields) {
+        const q = () => loopar.db.qx();
+        if (!(await q().schema.hasTable(SINGLE_VALUES))) return;
+        await q()(SINGLE_VALUES).where({document: SETTINGS}).whereIn('field', fields).delete();
+    }
+
+    /** Removes a workflow the app no longer ships: the record and its states and transitions. */
+    async #dropWorkflow(name) {
+        const q = () => loopar.db.qx();
+        const schema = () => q().schema;
+        if (!(await schema().hasTable('Workflow'))) return;
+        // Names matched in JS: MySQL compares case-insensitively.
+        const ids = (await q()('Workflow').select('id', 'name')).filter(w => w.name === name).map(w => w.id);
+        if (!ids.length) return;
+        for (const child of ['Workflow State', 'Workflow Transition']) {
+            if (await schema().hasTable(child)) await q()(child).where({parent_document: 'Workflow'}).whereIn('parent_id', ids).delete();
+        }
+        await q()('Workflow').whereIn('id', ids).delete();
     }
 
     /** Creates the Customer of an old client row and links it. Returns the customer name. */
@@ -302,6 +602,7 @@ export default class installer extends CoreInstaller {
         }
 
         let failed = 0;
+        const {linkPortalUser} = await loopar.api('Customer Contact');
         for (const [contact, user] of portal) {
             try {
                 if (!(await loopar.db.getRow('User', user, ['name']))) continue; // the user no longer exists
@@ -372,35 +673,42 @@ export default class installer extends CoreInstaller {
                 ...SIGNATURES,
                 ...CUSTOMERS_WORK,
                 ...INVOICING,
+                ...CONTRACTS,
+                ...work('Contract Template'),
+                ...HR_ALL,
+                {document: 'Opportunity', action: '*'},
             ],
         },
         {
             name: 'Staffing Sales',
-            description: 'Sells and bills the service: website inquiries (review, convert, discard), opportunities (pipeline), rate agreements and their e-signature, client invoices (generated from approved hours), clients and their sites. Reads positions, job openings, workers and contract templates.',
+            description: 'Sells and bills the service: website inquiries (review, convert, discard), opportunities (pipeline), rate agreements and their contracts (e-signature), client invoices (generated from approved hours), clients, their sites and locations. Reads positions, job openings, workers and contract templates.',
             is_system_role: 1,
             grants: [
                 ...work('Staffing Inquiry', 'Staffing Opportunity', 'Staffing Client', 'Staffing Site'),
                 {document: 'Staffing Inquiry', action: 'transition'},
-                {document: 'Staffing Opportunity', action: 'transition'},
+                // The pipeline itself is the erp Opportunity.
+                ...work('Opportunity'),
+                {document: 'Opportunity', action: 'transition'},
                 ...work('Staffing Rate Agreement'),
                 ...CUSTOMERS_WORK,
-                {document: 'Staffing Rate Agreement', action: 'transition'},
-                ...read('Staffing Timesheet'),
-                {document: 'Staffing Timesheet', action: 'generateInvoices'},
+                ...CONTRACTS,
+                ...read('Timesheet'),
+                {document: 'Timesheet', action: 'generateInvoices'},
                 ...INVOICING,
-                ...read('Staffing Position', 'Staffing Job Opening', 'Staffing Worker', 'Staffing Shift', 'Staffing Contract Template'),
+                ...read('Staffing Position', 'Staffing Worker', 'Job Position', 'Job Opening', 'Employee', 'Shift'),
                 ...SIGNATURES,
             ],
         },
         {
             name: 'Staffing Recruiter',
-            description: 'Hires the workforce: job openings, applicants (screening to Hire), workers and their documents. Reads clients, sites and positions.',
+            description: 'Hires the workforce: job openings, applicants (screening to Hire), employees, their documents and their worker records. Reads clients, sites and positions.',
             is_system_role: 1,
             grants: [
-                ...work('Staffing Job Opening', 'Staffing Applicant', 'Staffing Worker', 'Staffing Worker Document'),
-                {document: 'Staffing Applicant', action: 'transition'},
+                ...work('Staffing Applicant', 'Staffing Worker'),
+                ...HIRING,
                 {document: 'Staffing Worker', action: 'sendClockLink'},
-                ...read('Staffing Position', 'Staffing Site', 'Staffing Client', 'Staffing Shift', 'Customer'),
+                {document: 'Staffing Worker', action: 'identity'},
+                ...read('Staffing Position', 'Staffing Site', 'Staffing Client', 'Shift', 'Customer', 'Customer Address'),
             ],
         },
         {
@@ -408,14 +716,14 @@ export default class installer extends CoreInstaller {
             description: 'Runs a site day to day: schedules shifts and assignments, records check-in/out, sends clock links, sets up scanning stations, submits weekly timesheets and keeps worker documents up to date.',
             is_system_role: 1,
             grants: [
-                ...read('Staffing Worker', 'Staffing Site', 'Staffing Client', 'Staffing Position', 'Customer'),
-                ...work('Staffing Worker Document', 'Staffing Shift', 'Staffing Timesheet', 'Staffing Station', 'Staffing Unit'),
+                ...read('Staffing Worker', 'Staffing Site', 'Staffing Client', 'Staffing Position', 'Customer', 'Customer Address'),
+                ...SCHEDULING,
+                ...work('Staffing Station', 'Staffing Unit'),
                 ...read('Staffing Process', 'Staffing Unit Event'),
                 {document: 'Staffing Station', action: 'linkDevice'},
                 {document: 'Staffing Station', action: 'useThisDevice'},
-                {document: 'Staffing Timesheet', action: 'transition'},
-                {document: 'Staffing Timesheet', action: 'generateWeek'},
                 {document: 'Staffing Worker', action: 'sendClockLink'},
+                {document: 'Staffing Worker', action: 'identity'},
             ],
         },
     ];

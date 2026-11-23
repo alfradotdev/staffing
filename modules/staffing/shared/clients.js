@@ -8,8 +8,6 @@
  */
 
 import { loopar, Op, CHILD_POSITION_COLUMN } from 'loopar';
-import { createCustomer, customersByName, customerRow } from '../../../../erp/modules/crm/customers.js';
-import { customerContacts, ensureCustomerContact } from '../../../../erp/modules/crm/portal-access.js';
 
 const CLIENT = 'Staffing Client';
 
@@ -24,6 +22,7 @@ export async function clientCustomerName(client) {
 
 /** Customer row of a client (`fields` of CLIENT_CUSTOMER_FIELDS by default), or null. */
 export async function clientCustomer(client, fields = CLIENT_CUSTOMER_FIELDS) {
+  const { customerRow } = await loopar.api('Customer');
   return await customerRow(await clientCustomerName(client), fields);
 }
 
@@ -32,6 +31,7 @@ export async function clientNames(clients) {
   const list = [...new Set((clients || []).filter(Boolean).map(String))];
   if (!list.length) return new Map();
   const rows = await loopar.db.getAll(CLIENT, ['name', 'customer'], { name: { [Op.in]: list } });
+  const { customersByName } = await loopar.api('Customer');
   const customers = await customersByName(rows.map((r) => r.customer), ['customer_name']);
   const names = new Map(list.map((c) => [c, c]));
   for (const row of rows) names.set(row.name, customers.get(row.customer)?.customer_name || row.name);
@@ -50,6 +50,7 @@ export async function clientName(client) {
 export async function clientContacts(client) {
   const customer = await clientCustomerName(client);
   if (!customer) return [];
+  const { customerContacts } = await loopar.api('Customer Contact');
   const links = await customerContacts(customer);
   if (!links.length) return [];
   const rows = await loopar.db.getAll('Customer Contact', ['name', 'full_name', 'email', 'phone', 'user'],
@@ -109,6 +110,7 @@ export async function setContactRole(customer, contact, { job_title, is_primary 
  */
 export async function createClient({ customer = {}, contact = null, client = {} } = {}) {
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const { createCustomer } = await loopar.api('Customer');
   const customerName = await createCustomer({
     customer_type: 'Company',
     ...customer,
@@ -119,6 +121,7 @@ export async function createClient({ customer = {}, contact = null, client = {} 
 
   const email = contact?.email || customer.email;
   if (email) {
+    const { ensureCustomerContact } = await loopar.api('Customer Contact');
     const contactName = await ensureCustomerContact(customerName, {
       email,
       full_name: contact?.full_name || customer.customer_name,

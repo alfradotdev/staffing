@@ -1,117 +1,45 @@
 'use strict';
 
-import { BaseDocument, loopar, applyTransition } from 'loopar';
-import { toRows, num, round2, parseDate, setting } from '../../../staffing/shared/utils.js';
-import { renderContract } from '../../../staffing/shared/contracts.js';
-import { clientBillingContact, clientName } from '../../../staffing/shared/clients.js';
+import { BaseDocument, loopar, Op } from 'loopar';
+import { toRows, num, round2, today, setting } from '../../../staffing/shared/utils.js';
+import { clientCustomerName, clientName } from '../../../staffing/shared/clients.js';
+import { siteName } from '../../../staffing/shared/sites.js';
 
-const isOn = (v) => [1, '1', true, 'true'].includes(v);
+const AGREEMENT = 'Staffing Rate Agreement';
+const CONTRACT = 'Contract';
+/** Contract states in which the rates are what the client read or signed. */
+const FROZEN = ['Pending Signature', 'Active', 'Expired', 'Terminated'];
+
+const money = (v) => `$${num(v).toFixed(2)}`;
+const mdCell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
 /**
  * Bill (and optional pay) rates per position for a client, or one of its
- * sites. Only Active agreements price shifts and timesheets
- * (shared/rates.js). Workflow: Draft → Pending Signature (e-signature link
- * to the client) → Active → Expired; a Manager can still activate without a
- * signature (e.g. a paper contract).
+ * sites. The agreement is signed as an erp Contract (`contract`, created
+ * with it from the active "Rate Schedule" template): title, validity,
+ * signer, e-signature and state live there. Only the rates of an Active
+ * contract, within its validity, price shifts and timesheets
+ * (shared/rates.js). While the contract is out for signature or signed the
+ * rates are frozen; "Revise" on the contract reopens them.
  */
 export default class StaffingRateAgreement extends BaseDocument {
-  /** Model methods the workflow may run (see Workflow: Staffing Rate Agreement). */
-  static workflowMethods = ['sendForSignature', 'cancelSignature'];
+  /** Defaults of the contract created with the agreement: `{ title, valid_from }` (set before the first save). */
+  contractDefaults = null;
 
   constructor(props) {
     super(props);
   }
 
-  async __init__(ifNotFound) {
-    await super.__init__(ifNotFound);
-    // New agreements: the client's primary contact signs by default.
-    if (this.client && !this.signer_email) await this.#defaultSigner();
-  }
-
-  /** The client's primary contact (Customer contacts), else its first contact with email. */
-  async #defaultSigner() {
-    const primary = await clientBillingContact(this.client);
-    if (primary) {
-      this.signer_name ||= primary.full_name;
-      this.signer_email = primary.email;
-    }
-  }
-
-  /** Workflow method of "Send for signature": the contract goes to the signer by email. */
-  async sendForSignature() {
-    if (!this.signer_email) await this.#defaultSigner();
-    if (!this.signer_name || !this.signer_email) loopar.throw('Set the signer name and email (or add a contact with email to the Customer of the client).');
-
-    const client = await loopar.getDocument('Staffing Client', this.client);
-    const includeMsa = !client.msa_signed_at;
-    const signer = { name: this.signer_name, email: this.signer_email };
-    const { html, title } = await renderContract(this, signer, { includeMsa });
-
-    // Core model; its class comes with any instance.
-    const SignatureRequest = (await loopar.newDocument('Signature Request')).constructor;
-    const { request, emailed } = await SignatureRequest.issue({
-      document: 'Staffing Rate Agreement', documentName: this.name,
-      title: `${title} — ${await clientName(client.name)}`,
-      html, signerName: signer.name, signerEmail: signer.email,
-      sender: await setting('company_name', null),
-    });
-    this.signature_request = request.name;
-    this.includes_msa = includeMsa ? 1 : 0;
-    this.signed_at = null;
-    loopar.notify?.(emailed ? `Sent to ${signer.email} for signature.` : 'The email could not be sent: open the signature request to share the link.');
-    return { navigate: emailed ? null : `/desk/Signature Request/update?name=${encodeURIComponent(request.name)}` };
-  }
-
-  /** Workflow method of "Cancel signature": the pending link stops working. */
-  async cancelSignature() {
-    if (!this.signature_request) return;
-    const request = await loopar.getDocument('Signature Request', this.signature_request, null, { ifNotFound: null });
-    if (request?.status === 'Pending') await request.revoke();
-  }
-
-  /** Called by the Signature Request when the client signs. */
-  async onSignatureSigned(request) {
-    this.signed_at = request.signed_at;
-    await applyTransition(this, 'Mark signed', {}, { system: true });
-    if (isOn(this.includes_msa)) {
-      const client = await loopar.getDocument('Staffing Client', this.client);
-      client.msa_signed_at = request.signed_at;
-      client.msa_signature = request.name;
-      if (client.status === 'Prospect') client.status = 'Active';
-      await client.save({ validate: false });
-    }
-    await this.#notifyTeam(`Signed: ${request.title}`, `${request.signed_name}${request.signed_title ? ` (${request.signed_title})` : ''} signed ${this.name}. The rates are now active.`);
-  }
-
-  /** Called by the Signature Request when the client declines. */
-  async onSignatureDeclined(request) {
-    this.notes = [this.notes, `Signature declined by ${request.signer_name}: ${request.decline_reason}`].filter(Boolean).join('\n');
-    await applyTransition(this, 'Mark declined', {}, { system: true });
-    await this.#notifyTeam(`Declined: ${request.title}`, `${request.signer_name} declined ${this.name}: ${request.decline_reason}`);
-  }
-
-  async #notifyTeam(subject, text) {
-    const to = String(await setting('sales_notify_email', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
-    if (!to.length) return;
-    try {
-      await loopar.mail.send({ to, subject, html: `<p>${String(text).replace(/</g, '&lt;')}</p>` });
-    } catch (e) {
-      console.warn('[rate agreement] notify failed:', e.message);
-    }
+  async #contractStatus() {
+    if (!this.contract) return null;
+    return await loopar.db.getValue(CONTRACT, 'status', this.contract, { ifNotFound: null });
   }
 
   async beforeSave() {
-    // Sent or signed: the contract terms are frozen (the signed copy must
-    // match). Whatever the form sends, the stored terms stay; "Revise" or
-    // "Cancel signature" reopen the agreement as a Draft.
-    if (!this.__IS_NEW__ && !this.__TRANSITION__ && ['Pending Signature', 'Active'].includes(this.status)) {
-      const stored = await loopar.db.getDoc('Staffing Rate Agreement', this.__DOCUMENT_NAME__,
-        ['id', 'client', 'site', 'valid_from', 'valid_to', 'overtime_multiplier', 'signer_name', 'signer_email']);
-      Object.assign(this, {
-        client: stored.client, site: stored.site, valid_from: stored.valid_from, valid_to: stored.valid_to,
-        overtime_multiplier: stored.overtime_multiplier, signer_name: stored.signer_name, signer_email: stored.signer_email,
-      });
-      const rows = await loopar.db.getAll('Staffing Rate Line', ['*'], { parent_document: 'Staffing Rate Agreement', parent_id: stored.id });
+    if (FROZEN.includes(await this.#contractStatus())) {
+      const stored = await loopar.db.getDoc(AGREEMENT, this.__DOCUMENT_NAME__, ['id', 'client', 'site', 'overtime_multiplier']);
+      Object.assign(this, { client: stored.client, site: stored.site, overtime_multiplier: stored.overtime_multiplier });
+      const rows = await loopar.db.getAll('Staffing Rate Line', ['*'], { parent_document: AGREEMENT, parent_id: stored.id });
       this.lines = rows.map(({ id, name, parent_id, parent_document, ...line }) => line);
       return;
     }
@@ -119,9 +47,6 @@ export default class StaffingRateAgreement extends BaseDocument {
     if (this.site) {
       const siteClient = await loopar.db.getValue('Staffing Site', 'client', this.site, { ifNotFound: null });
       if (siteClient && siteClient !== this.client) loopar.throw(`Site ${this.site} belongs to another client.`);
-    }
-    if (this.valid_to && parseDate(this.valid_to) < parseDate(this.valid_from)) {
-      loopar.throw('"Valid to" must be on or after "Valid from".');
     }
 
     const multiplier = num(this.overtime_multiplier, 1.5) || 1.5;
@@ -136,9 +61,101 @@ export default class StaffingRateAgreement extends BaseDocument {
     this.lines = lines;
   }
 
-  async beforeTransition(transition) {
-    if (['Active', 'Pending Signature'].includes(transition.to) && !toRows(await this.lines).length) {
-      loopar.throw('Add at least one rate before activating or sending the agreement.');
+  /** The agreement's contract: created with it, and kept on its client's customer and site while it is a Draft. */
+  async afterSave() {
+    const customer = await clientCustomerName(this.client);
+    const address = this.site ? await loopar.db.getValue('Staffing Site', 'customer_address', this.site, { ifNotFound: null }) : null;
+
+    if (!this.contract) {
+      const { activeTemplate } = await loopar.api('Contract Template');
+      const template = await activeTemplate('Rate Schedule');
+      const contract = await loopar.newDocument(CONTRACT, {
+        title: this.contractDefaults?.title || `${await clientName(this.client)} rates`,
+        customer, address,
+        template: template?.name || null,
+        valid_from: this.contractDefaults?.valid_from || today(),
+        generator_document: AGREEMENT, generator_name: this.name,
+      });
+      await contract.save();
+      this.contract = contract.name;
+      await loopar.db.setValue(AGREEMENT, 'contract', contract.name, this.name);
+      return;
     }
+
+    const contract = await loopar.getDocument(CONTRACT, this.contract, null, { ifNotFound: null });
+    if (contract?.status === 'Draft' && (contract.customer !== customer || (contract.address || null) !== (address || null))) {
+      Object.assign(contract, { customer, address });
+      await contract.save();
+    }
+  }
+
+  /** A Draft contract goes with its agreement; a sent or signed one keeps it. */
+  async delete(...args) {
+    const status = await this.#contractStatus();
+    if (status && status !== 'Draft') loopar.throw(`The contract ${this.contract} of these rates is ${status}: terminate or expire it instead.`);
+    return await loopar.db.withTransaction(async () => {
+      const contract = this.contract;
+      await loopar.db.setValue(AGREEMENT, 'contract', null, this.name);
+      const result = await super.delete(...args);
+      if (contract) await (await loopar.getDocument(CONTRACT, contract, null, { ifNotFound: null }))?.delete();
+      return result;
+    });
+  }
+
+  /** Placeholders the agreement adds to its contract: `{{agreement.*}}` and `{{rates_table}}`. */
+  async contractContext() {
+    const multiplier = num(this.overtime_multiplier, 1.5) || 1.5;
+    const rows = toRows(await this.lines).map((l) => `| ${mdCell(l.position)} | ${money(l.bill_rate)} | ${money(num(l.overtime_bill_rate) || num(l.bill_rate) * multiplier)} |`);
+    return {
+      agreement: {
+        name: this.name,
+        site: this.site ? await siteName(this.site) : 'All client sites',
+        overtime_multiplier: multiplier,
+      },
+      rates_table: ['| Position | Hourly rate | Overtime rate |', '|---|---:|---:|', ...rows].join('\n'),
+    };
+  }
+
+  /** No rates, nothing to send or activate. */
+  async beforeContractStatus(contract, status) {
+    if (['Pending Signature', 'Active'].includes(status) && !toRows(await this.lines).length) {
+      loopar.throw(`Add at least one rate to ${this.name} before sending or activating its contract.`);
+    }
+  }
+
+  /** The contract moved: a signed (or activated) one makes a prospect an active client; Sales hears about signatures. */
+  async onContractStatus(contract, status, { action } = {}) {
+    if (status === 'Active') {
+      const client = await loopar.getDocument('Staffing Client', this.client, null, { ifNotFound: null });
+      if (client?.status === 'Prospect') {
+        client.status = 'Active';
+        await client.save({ validate: false });
+      }
+    }
+    if (action === 'Customer signed') await this.#notifyTeam(`Signed: ${contract.title}`, `The client signed contract ${contract.name}. The rates of ${this.name} are now active.`);
+    if (action === 'Customer declined') await this.#notifyTeam(`Declined: ${contract.title}`, `The client declined contract ${contract.name} (rates ${this.name}). See its notes.`);
+  }
+
+  async #notifyTeam(subject, text) {
+    const to = String(await setting('sales_notify_email', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (!to.length) return;
+    try {
+      await loopar.mail.send({ to, subject, html: `<p>${String(text).replace(/</g, '&lt;')}</p>` });
+    } catch (e) {
+      console.warn('[rate agreement] notify failed:', e.message);
+    }
+  }
+
+  /** Titles of some agreements: their contract's title. */
+  async titlesFor(names) {
+    const rows = await loopar.db.getAll(AGREEMENT, ['name', 'contract'], { name: { [Op.in]: [...names] } });
+    const contracts = rows.some((r) => r.contract)
+      ? new Map((await loopar.db.getAll(CONTRACT, ['name', 'title'], { name: { [Op.in]: rows.map((r) => r.contract).filter(Boolean) } })).map((c) => [c.name, c.title]))
+      : new Map();
+    return Object.fromEntries(rows.map((r) => [r.name, contracts.get(r.contract) || r.name]));
+  }
+
+  async getValueDescriptive(name) {
+    return (await this.titlesFor([name]))[name];
   }
 }

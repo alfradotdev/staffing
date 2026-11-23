@@ -1,9 +1,10 @@
 'use strict';
 
 import crypto from 'crypto';
-import { loopar, getRequest, Op } from 'loopar';
+import { loopar, getRequest, Op, getCompany } from 'loopar';
 import { addDays, today, num, setting, parseDateTime, childRows, toRows } from './utils.js';
-import { shiftWindow } from '../../staffing-operations/entities/staffing-shift/staffing-shift.js';
+import { sitePlaceOfLocation } from './sites.js';
+import { workerWithEmployee } from './workers.js';
 
 /** Page of the worker's mobile clock; a website menu row (router only) points at it. */
 export const CLOCK_PAGE = 'Staffing Clock';
@@ -45,6 +46,7 @@ export function distanceMeters(a, b) {
  */
 export async function issueClockLink(workerName) {
   const worker = await loopar.getDocument('Staffing Worker', workerName);
+  const who = await workerWithEmployee(workerName);
   const token = crypto.randomBytes(32).toString('base64url');
   const url = `${requestOrigin()}${kioskPath(CLOCK_PAGE, 'clock')}?token=${token}`;
   worker.clock_token_hash = sha256(token);
@@ -52,31 +54,31 @@ export async function issueClockLink(workerName) {
   await worker.save({ validate: false });
 
   let emailed = false;
-  if (worker.email) {
-    const company = await setting('company_name', 'Your employer');
+  if (who?.email) {
+    const company = (await getCompany())?.company_name || 'Your employer';
     try {
       await loopar.mail.send({
-        to: worker.email,
+        to: who.email,
         subject: `${company}: your shift clock-in link`,
-        html: `<p>Hi ${String(worker.preferred_name || worker.full_name || '').replace(/</g, '&lt;')},</p>
+        html: `<p>Hi ${String(who.display_name || '').replace(/</g, '&lt;')},</p>
 <p>Use this personal link on your phone to clock in and out of your shifts. Save it to your home screen and don't share it.</p>
 <p><a href="${url}" style="background:#15803d;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Open my clock</a></p>
 <p style="color:#666;font-size:12px">${url}</p>`,
       });
       emailed = true;
     } catch (e) {
-      console.warn(`[attendance] clock link email to ${worker.email} failed:`, e.message);
+      console.warn(`[attendance] clock link email to ${who.email} failed:`, e.message);
     }
   }
-  return { url, emailed };
+  return { url, emailed, email: who?.email || null };
 }
 
 export async function workerByToken(token) {
   if (!token || String(token).length < 20) return null;
   const [row] = await loopar.db.getAll('Staffing Worker', ['name'], { clock_token_hash: sha256(token) });
   if (!row) return null;
-  const worker = await loopar.getDocument('Staffing Worker', row.name);
-  return ['Active', 'Onboarding'].includes(worker.status) ? worker : null;
+  const worker = await workerWithEmployee(row.name);
+  return worker?.working ? worker : null;
 }
 
 const SHOWN = ['Assigned', 'Confirmed', 'Checked In', 'Completed'];
@@ -85,25 +87,28 @@ const SHOWN = ['Assigned', 'Confirmed', 'Checked In', 'Completed'];
 export async function workerShifts(worker, now = new Date()) {
   const early = num(await setting('clock_in_early_minutes', 30), 30) * 60000;
   const date = today();
-  const shifts = await loopar.db.getAll('Staffing Shift',
-    ['id', 'name', 'site', 'position', 'shift_date', 'start_time', 'end_time', 'break_minutes', 'status'],
+  const shifts = await loopar.db.getAll('Shift',
+    ['id', 'name', 'location', 'job_position', 'shift_date', 'start_time', 'end_time', 'break_minutes', 'status'],
     { shift_date: { [Op.between]: [addDays(date, -1), addDays(date, 1)] }, status: { [Op.ne]: 'Cancelled' } });
 
   const out = [];
+  const { shiftWindow } = await loopar.api('Shift');
+  const { addressRow } = await loopar.api('Customer Address');
   for (const s of shifts) {
-    const seat = (await childRows('Staffing Shift Assignment', 'Staffing Shift', s.id, ['worker', 'status', 'check_in', 'check_out', 'hours']))
-      .find((a) => a.worker === worker.name && SHOWN.includes(a.status));
+    const seat = (await childRows('Shift Assignment', 'Shift', s.id, ['employee', 'status', 'check_in', 'check_out', 'hours']))
+      .find((a) => a.employee === worker.name && SHOWN.includes(a.status));
     const window = shiftWindow(s);
     if (!seat || !window) continue;
     // Shown from 12h before the start until 6h after the end.
     if (now < new Date(window.start.getTime() - 12 * 3600000) || now > new Date(window.end.getTime() + 6 * 3600000)) continue;
 
-    const site = await loopar.db.getDoc('Staffing Site', s.site, ['site_name', 'address', 'city', 'latitude', 'longitude', 'geofence_radius_m']);
+    // The place is the shift's location; a location that is a site adds its geofence.
+    const site = await sitePlaceOfLocation(s.location) || (s.location ? await addressRow(s.location) : null);
     const opensAt = new Date(window.start.getTime() - early);
     out.push({
       shift: s.name,
-      position: s.position,
-      site: site?.site_name || s.site,
+      position: s.job_position,
+      site: site?.title || s.location || '',
       address: [site?.address, site?.city].filter(Boolean).join(', '),
       start: window.start.toISOString(),
       end: window.end.toISOString(),
@@ -122,8 +127,8 @@ export async function workerShifts(worker, now = new Date()) {
 
 /**
  * Clock in/out: `kind` 'in' | 'out', `coords` { lat, lng, accuracy } from the
- * phone. The site's geofence (radius + GPS margin) is enforced when the site
- * has coordinates.
+ * phone. The geofence (the site's radius + GPS margin) is enforced when the
+ * shift's location has coordinates.
  */
 export async function clock(worker, shiftName, kind, coords = {}) {
   const now = new Date();
@@ -136,8 +141,9 @@ export async function clock(worker, shiftName, kind, coords = {}) {
   }
   if (kind === 'out' && !mine.can_clock_out) loopar.throw('Clock in first.');
 
-  const shift = await loopar.getDocument('Staffing Shift', shiftName);
-  const site = await loopar.db.getDoc('Staffing Site', shift.site, ['latitude', 'longitude', 'geofence_radius_m']);
+  const shift = await loopar.getDocument('Shift', shiftName);
+  const { addressRow } = await loopar.api('Customer Address');
+  const site = await sitePlaceOfLocation(shift.location) || (shift.location ? await addressRow(shift.location) : null);
   const lat = num(coords.lat, null);
   const lng = num(coords.lng, null);
   let distance = null;
@@ -151,7 +157,7 @@ export async function clock(worker, shiftName, kind, coords = {}) {
   }
 
   const list = toRows(await shift.assignments);
-  const seat = list.find((a) => a.worker === worker.name);
+  const seat = list.find((a) => a.employee === worker.name);
   if (kind === 'in') {
     seat.check_in = now.toISOString();
     seat.check_in_distance_m = distance;

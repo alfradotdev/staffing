@@ -51,7 +51,7 @@ export default function StaffingWorkerForm() {
       loopar.call('Staffing Worker', 'sendClockLink', {
         query: { name },
         success: (r) => {
-          loopar.dialog({ type: 'alert', title: 'Clock-in link', content: <LinkDialog url={r.url} emailed={r.emailed} email={getValue('email')} /> });
+          loopar.dialog({ type: 'alert', title: 'Clock-in link', content: <LinkDialog url={r.url} emailed={r.emailed} email={r.email} /> });
           loopar.refresh();
         },
       }));
@@ -67,7 +67,15 @@ export default function StaffingWorkerForm() {
           <div className="rounded-md border bg-white p-3">
             <Barcode id="worker-badge-barcode" value={badge} className="h-24 w-full" />
           </div>
-          <Button type="button" variant="secondary" onClick={() => printBadge({ name, fullName: getValue('full_name'), badge })}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => loopar.call('Staffing Worker', 'identity', {
+              query: { name },
+              freeze: false,
+              success: (who) => printBadge({ name, fullName: who.full_name, badge }),
+            })}
+          >
             Print badge
           </Button>
         </div>
