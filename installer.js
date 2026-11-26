@@ -1,7 +1,7 @@
 
 'use strict';
 
-import {CoreInstaller, loopar, Op, CHILD_POSITION_COLUMN, grantWorkflowRoles} from 'loopar';
+import {CoreInstaller, loopar, Op, CHILD_POSITION_COLUMN, revokeWorkflowRoles} from 'loopar';
 import {movePeopleToErp} from './migrations/people-to-erp.js';
 import {moveOpportunitiesToErp} from './migrations/opportunities-to-erp.js';
 
@@ -53,6 +53,20 @@ const HR_ALL = [
         .map(document => ({document, action: '*'})),
 ];
 
+/**
+ * Transitions the erp keeps for its own manager roles, which the agency's
+ * manager runs too: granted as the permission `transition:<Action>` on each
+ * document (core workflow.js), so the erp's workflows name no staffing role.
+ */
+const MANAGER_TRANSITIONS = {
+    Contract: ['Activate', 'Supersede', 'Terminate', 'Expire'],
+    Timesheet: ['Approve', 'Reject', 'Mark exported'],
+    'Job Applicant': ['Reopen'],
+    Opportunity: ['Reopen'],
+};
+const MANAGER_MOVES = Object.entries(MANAGER_TRANSITIONS)
+    .flatMap(([document, actions]) => actions.map(action => ({document, action: `transition:${action}`})));
+
 /** Rate agreements are signed as erp Contracts (from the erp Contract Templates). */
 const CONTRACTS = [
     ...work('Contract'),
@@ -67,8 +81,10 @@ const CONTRACTS = [
  */
 const INVOICING = [
     ...work('Invoice', 'Payment'),
-    ...['issue', 'send', 'recordPayment', 'paymentMethods', 'cancel', 'creditNote', 'credits', 'openInvoices', 'applyCredit', 'unapplyCredit']
+    ...['issue', 'send', 'cancel', 'price', 'creditNote', 'credits', 'openInvoices', 'applyCredit', 'unapplyCredit']
         .map(action => ({document: 'Invoice', action})),
+    // Recording a payment is the Payment's: its own grants, not the invoice's.
+    ...['receive', 'methods', 'post', 'cancel'].map(action => ({document: 'Payment', action})),
     ...read('Item', 'Payment Method', 'Payment Terms Template', 'Tax Template'),
 ];
 
@@ -117,23 +133,25 @@ export default class installer extends CoreInstaller {
         await this.#moveContractsToErp();
         await movePeopleToErp();
         await moveOpportunitiesToErp();
+        await this.#moveAttendanceToErp();
         await this.#grantWorkflows();
         return result;
     }
 
     /**
-     * The erp workflows keep a manager's moves for the erp's own manager
-     * roles; the agency's manager runs them too. Idempotent.
+     * 1.18.0: the agency's manager runs the erp's manager-only transitions
+     * through permissions (MANAGER_MOVES), not by being named in the erp's
+     * workflows: earlier versions wrote the role into them, which is taken
+     * back here. Idempotent.
      */
     async #grantWorkflows() {
         const manager = ['Staffing Manager'];
         try {
-            await grantWorkflowRoles('Contract', {Activate: manager, Revise: manager, Terminate: manager, Expire: manager});
-            await grantWorkflowRoles('Timesheet', {Approve: manager, Reject: manager, 'Mark exported': manager});
-            await grantWorkflowRoles('Job Applicant', {Reopen: manager});
-            await grantWorkflowRoles('Opportunity', {Reopen: manager});
+            for (const [workflow, actions] of Object.entries(MANAGER_TRANSITIONS)) {
+                await revokeWorkflowRoles(workflow, Object.fromEntries(actions.map(action => [action, manager])));
+            }
         } catch (e) {
-            console.error('[staffing] workflow roles not granted:', e.message);
+            console.error('[staffing] workflow roles not cleaned:', e.message);
         }
     }
 
@@ -309,7 +327,7 @@ export default class installer extends CoreInstaller {
 
     /**
      * One-time migration (1.14.0): a Staffing Site keeps its staffing data
-     * (client, status, geofence) and links an erp Customer Address of the
+     * (client, status) and links an erp Customer Address of the
      * client's Customer, which holds the place: the site name becomes its
      * title, address and coordinates move as they are, the on-site contact
      * and access notes go to its notes. The old columns are dropped only
@@ -497,6 +515,56 @@ export default class installer extends CoreInstaller {
         }
     }
 
+    /**
+     * One-time migration (1.17.0): the phone clock moved to the erp (hr).
+     * Each worker's clock link goes to its Employee, a site's geofence to its
+     * Customer Address, the clock settings to HR Settings, and website menus
+     * point at the erp page. Then the old columns are dropped. Idempotent.
+     */
+    async #moveAttendanceToErp() {
+        const q = () => loopar.db.qx();
+        const schema = () => q().schema;
+        const has = async (table, column) => await schema().hasTable(table) && await schema().hasColumn(table, column);
+        const CLOCK_SETTINGS = ['clock_in_early_minutes', 'clock_gps_slack_m', 'clock_require_location'];
+        try {
+            if (await has('Staffing Worker', 'clock_token_hash') && await has('Employee', 'clock_token_hash')) {
+                const sentAt = await has('Staffing Worker', 'clock_link_sent_at');
+                const rows = await q()('Staffing Worker').select('name', 'employee', 'clock_token_hash', ...(sentAt ? ['clock_link_sent_at'] : []))
+                    .whereNotNull('clock_token_hash').whereNot('clock_token_hash', '');
+                for (const row of rows) {
+                    await q()('Employee').where({name: row.employee || row.name})
+                        .where((b) => b.whereNull('clock_token_hash').orWhere('clock_token_hash', ''))
+                        .update({clock_token_hash: row.clock_token_hash, clock_link_sent_at: row.clock_link_sent_at || null});
+                }
+                await schema().alterTable('Staffing Worker', (t) => {
+                    t.dropColumn('clock_token_hash');
+                    if (sentAt) t.dropColumn('clock_link_sent_at');
+                });
+            }
+
+            if (await has('Staffing Site', 'geofence_radius_m') && await has('Customer Address', 'geofence_radius_m')) {
+                for (const row of await q()('Staffing Site').select('customer_address', 'geofence_radius_m').whereNotNull('geofence_radius_m')) {
+                    if (!row.customer_address) continue;
+                    await q()('Customer Address').where({name: row.customer_address}).whereNull('geofence_radius_m')
+                        .update({geofence_radius_m: row.geofence_radius_m});
+                }
+                await schema().alterTable('Staffing Site', (t) => t.dropColumn('geofence_radius_m'));
+            }
+
+            const old = await this.#settingValues(CLOCK_SETTINGS);
+            if (Object.keys(old).length && loopar.getRef('HR Settings', false)) {
+                const settings = await loopar.getDocument('HR Settings');
+                Object.assign(settings, old);
+                await settings.save();
+                await this.#dropSettingValues(CLOCK_SETTINGS);
+            }
+
+            if (await has('Menu Item', 'page')) await q()('Menu Item').where({page: 'Staffing Clock'}).update({page: 'Employee Clock'});
+        } catch (e) {
+            console.error('[staffing] moving the phone clock to erp failed:', e.message);
+        }
+    }
+
     /** Stored values of Staffing Settings fields (a single: rows of Document Single Values), as { field: value }. */
     async #settingValues(fields) {
         const q = () => loopar.db.qx();
@@ -677,6 +745,7 @@ export default class installer extends CoreInstaller {
                 ...work('Contract Template'),
                 ...HR_ALL,
                 {document: 'Opportunity', action: '*'},
+                ...MANAGER_MOVES,
             ],
         },
         {
@@ -706,7 +775,7 @@ export default class installer extends CoreInstaller {
             grants: [
                 ...work('Staffing Applicant', 'Staffing Worker'),
                 ...HIRING,
-                {document: 'Staffing Worker', action: 'sendClockLink'},
+                {document: 'Employee', action: 'sendClockLink'},
                 {document: 'Staffing Worker', action: 'identity'},
                 ...read('Staffing Position', 'Staffing Site', 'Staffing Client', 'Shift', 'Customer', 'Customer Address'),
             ],
@@ -722,7 +791,7 @@ export default class installer extends CoreInstaller {
                 ...read('Staffing Process', 'Staffing Unit Event'),
                 {document: 'Staffing Station', action: 'linkDevice'},
                 {document: 'Staffing Station', action: 'useThisDevice'},
-                {document: 'Staffing Worker', action: 'sendClockLink'},
+                {document: 'Employee', action: 'sendClockLink'},
                 {document: 'Staffing Worker', action: 'identity'},
             ],
         },

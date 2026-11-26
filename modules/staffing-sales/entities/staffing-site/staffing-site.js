@@ -6,7 +6,7 @@ import { siteNames } from '../../../staffing/shared/sites.js';
 /**
  * A client location the agency staffs. The place is the erp Customer
  * Address in `customer_address` (one of the client's Customer); the site
- * keeps the staffing data: status and the clock-in geofence. Its title
+ * keeps the staffing data: its client and status. Its title
  * (selects, prints, lists) and its select search follow the location title.
  */
 export default class StaffingSite extends BaseDocument {

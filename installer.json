@@ -1,7 +1,7 @@
 {
   "App": {
     "name": "staffing",
-    "version": "1.16.0",
+    "version": "1.19.0",
     "requires": [
       "erp"
     ]
@@ -19,7 +19,7 @@
     "App:staffing": {
       "name": "staffing",
       "description": "Staffing — Fleet & operations staffing (demo)",
-      "version": "1.16.0",
+      "version": "1.19.0",
       "autor": "alfredrz2012@gmail.com",
       "icon": "Bus",
       "logo": "",
@@ -106,9 +106,6 @@
     },
     "Builder:Page Builder": {
       "__app__": "loopar"
-    },
-    "Page Builder:Staffing Clock": {
-      "__root__": "/apps/staffing/modules/staffing-operations/pages/staffing-clock"
     },
     "Page Builder:Staffing Station Kiosk": {
       "__root__": "/apps/staffing/modules/staffing-operations/pages/staffing-station-kiosk"

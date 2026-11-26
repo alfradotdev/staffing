@@ -3,11 +3,13 @@
 /*
  * What staffing adds to the erp hr module (see erp/modules/hr/providers.js):
  * the rates a client agreed to, the rule that approved hours carry their
- * rates, and how the hours invoice of a client is titled.
+ * rates, how the hours invoice of a client is titled, and the production
+ * panels of the clients' Workforce Dashboard.
  */
 
 import { loopar } from 'loopar';
 import { staffingRates } from './modules/staffing/shared/rates.js';
+import { productionPanels, customerOfEvent } from './modules/staffing/shared/production.js';
 
 const num = (v) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
 
@@ -31,5 +33,13 @@ export default {
     const [client] = await loopar.db.getAll('Staffing Client', ['name'], { customer });
     if (!client) return null;
     return { title: `Staffing services, ${from} to ${to}`, generator: { document: 'Staffing Client', name: client.name } };
+  },
+
+  /** Station scans update the client's open Workforce Dashboard (hr/workforce-live.js). */
+  portalWatch: { 'Staffing Unit Event': customerOfEvent },
+
+  /** Station work at the client's sites (units, stages, targets) on the client's Workforce Dashboard. */
+  async portalPanels(context) {
+    return await productionPanels(context);
   },
 };

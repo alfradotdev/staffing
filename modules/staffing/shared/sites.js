@@ -3,14 +3,14 @@
 /*
  * A Staffing Site is a client location the agency works at. The place
  * itself (title, address, coordinates, on-site contact, access notes) is the
- * erp Customer Address in `customer_address`; the site keeps its staffing
- * data: the client, its status and the clock-in geofence.
+ * erp Customer Address in `customer_address` (the clock-in geofence
+ * included); the site keeps its staffing data: the client and its status.
  */
 
 import { loopar, Op } from 'loopar';
 
 export const SITE = 'Staffing Site';
-const PLACE_FIELDS = ['title', 'customer', 'address', 'city', 'state', 'zip_code', 'country', 'latitude', 'longitude', 'contact', 'phone', 'notes'];
+const PLACE_FIELDS = ['title', 'customer', 'address', 'city', 'state', 'zip_code', 'country', 'latitude', 'longitude', 'geofence_radius_m', 'contact', 'phone', 'notes'];
 
 /** Titles of some sites (their location's title), as a Map name → title. */
 export async function siteNames(sites) {
@@ -47,7 +47,7 @@ export async function sitePlaceOfLocation(location) {
  */
 export async function siteWithPlace(site) {
   if (!site) return null;
-  const row = await loopar.db.getRow(SITE, site, ['name', 'client', 'status', 'geofence_radius_m', 'customer_address'], { ifNotFound: null });
+  const row = await loopar.db.getRow(SITE, site, ['name', 'client', 'status', 'customer_address'], { ifNotFound: null });
   if (!row) return null;
   const { addressesByName, addressLine } = await loopar.api('Customer Address');
   const place = (await addressesByName([row.customer_address], PLACE_FIELDS)).get(row.customer_address) || {};

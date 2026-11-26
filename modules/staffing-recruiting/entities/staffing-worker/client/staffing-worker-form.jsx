@@ -44,12 +44,14 @@ export default function StaffingWorkerForm() {
   const { getValue } = useForm();
   const name = getValue('name');
   const badge = getValue('badge_code');
+  // The phone clock is the employee's (erp): the worker shares its code.
+  const employee = getValue('employee') || name;
 
   const sendLink = (e) => {
     e.preventDefault();
     loopar.confirm('Send a new clock-in link to this worker? The previous link will stop working.', () =>
-      loopar.call('Staffing Worker', 'sendClockLink', {
-        query: { name },
+      loopar.call('Employee', 'sendClockLink', {
+        query: { name: employee },
         success: (r) => {
           loopar.dialog({ type: 'alert', title: 'Clock-in link', content: <LinkDialog url={r.url} emailed={r.emailed} email={r.email} /> });
           loopar.refresh();

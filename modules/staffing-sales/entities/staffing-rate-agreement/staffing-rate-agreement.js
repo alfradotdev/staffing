@@ -8,7 +8,7 @@ import { siteName } from '../../../staffing/shared/sites.js';
 const AGREEMENT = 'Staffing Rate Agreement';
 const CONTRACT = 'Contract';
 /** Contract states in which the rates are what the client read or signed. */
-const FROZEN = ['Pending Signature', 'Active', 'Expired', 'Terminated'];
+const FROZEN = ['Pending Signature', 'Active', 'Expired', 'Terminated', 'Superseded'];
 
 const money = (v) => `$${num(v).toFixed(2)}`;
 const mdCell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -20,7 +20,9 @@ const mdCell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
  * signer, e-signature and state live there. Only the rates of an Active
  * contract, within its validity, price shifts and timesheets
  * (shared/rates.js). While the contract is out for signature or signed the
- * rates are frozen; "Revise" on the contract reopens them.
+ * rates are frozen; "Supersede" on an active contract makes a new version
+ * (a Draft) that the agreement follows, and the rates open again until it is
+ * signed.
  */
 export default class StaffingRateAgreement extends BaseDocument {
   /** Defaults of the contract created with the agreement: `{ title, valid_from }` (set before the first save). */
@@ -114,6 +116,12 @@ export default class StaffingRateAgreement extends BaseDocument {
       },
       rates_table: ['| Position | Hourly rate | Overtime rate |', '|---|---:|---:|', ...rows].join('\n'),
     };
+  }
+
+  /** The contract was superseded: the agreement follows the new version. */
+  async onContractSuperseded(contract, copy) {
+    await loopar.db.setValue(AGREEMENT, 'contract', copy.name, this.name);
+    this.contract = copy.name;
   }
 
   /** No rates, nothing to send or activate. */

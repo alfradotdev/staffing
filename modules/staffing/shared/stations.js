@@ -3,7 +3,7 @@
 import crypto from 'crypto';
 import { loopar, Op } from 'loopar';
 import { addDays, today, num, toRows, parseDateTime, childRows, round2 } from './utils.js';
-import { sha256, requestOrigin, kioskPath } from './attendance.js';
+import { sha256, requestOrigin, kioskPath } from './kiosk.js';
 import { workerNames, workerWithEmployee } from './workers.js';
 
 /** Page of the station kiosk; a website menu row (router only) points at it. */
