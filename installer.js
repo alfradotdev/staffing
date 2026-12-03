@@ -15,7 +15,7 @@ const read = (...documents) => documents.flatMap(document => READ.map(action => 
  * rename and moderate (Manager only). Explicit actions instead of `*` + deny,
  * because a deny would also win over the Manager role for a user holding both.
  */
-const WORK = ['view', 'list', 'search', 'create', 'update', 'print', 'history', 'addComment'];
+const WORK = ['view', 'list', 'search', 'create', 'update', 'print', 'addComment'];
 // Workflow moves (`transition`) are granted per document below; the workflow
 // itself narrows each transition to its allowed roles.
 const work = (...documents) => documents.flatMap(document => WORK.map(action => ({document, action})));
@@ -47,10 +47,6 @@ const SCHEDULING = [
     {document: 'Timesheet', action: 'transition'},
     {document: 'Timesheet', action: 'generateWeek'},
     ...read('Employee', 'Job Position', 'Employee Document Type'),
-];
-const HR_ALL = [
-    ...['Employee', 'Employee Document', 'Employee Document Type', 'Job Position', 'Job Opening', 'Job Applicant', 'Shift', 'Timesheet', 'HR Settings']
-        .map(document => ({document, action: '*'})),
 ];
 
 /**
@@ -731,20 +727,17 @@ export default class installer extends CoreInstaller {
      */
     static roles = [
         {
-            // Convention role, declared to add the core documents the app
-            // works with (Signature Request lives in loopar).
+            // Convention role, declared to add what the agency's manager runs
+            // in the erp: its module roles for customers and the pipeline
+            // (CRM), rate contracts, billing and people (HR), each with
+            // everything but restricted actions (write-offs, billing setup).
             name: 'Staffing Manager',
-            description: 'Full access to every document of the Staffing app, plus the e-signature requests it sends.',
+            description: 'Full access to every document of the Staffing app, plus the erp customers, contracts, billing and people it runs, and the e-signature requests it sends.',
             is_system_role: 1,
+            includes: ['CRM Manager', 'Contracts Manager', 'Billing Manager', 'HR Manager'],
             grants: [
                 {document: 'App:staffing', action: '*'},
                 ...SIGNATURES,
-                ...CUSTOMERS_WORK,
-                ...INVOICING,
-                ...CONTRACTS,
-                ...work('Contract Template'),
-                ...HR_ALL,
-                {document: 'Opportunity', action: '*'},
                 ...MANAGER_MOVES,
             ],
         },

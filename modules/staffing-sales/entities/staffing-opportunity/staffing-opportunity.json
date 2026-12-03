@@ -6,6 +6,7 @@
   "is_static": 0,
   "is_virtual": 0,
   "include_in_installer": 0,
+  "data_kind": "transaction",
   "is_child": 0,
   "is_builder": 0,
   "enable_history": 1,

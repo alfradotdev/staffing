@@ -4,7 +4,8 @@ import { useForm, FormLayout } from '@loopar/form';
 import { useFormValues } from '@form-context';
 import { useDocument, useViewOptions } from '@loopar/document';
 import { loopar } from 'loopar';
-import { Check, ExternalLink } from 'lucide-react';
+import { Check, ExternalLink, Video } from 'lucide-react';
+import { award } from '@context/auth-context';
 import { cn } from '@cn/lib/utils';
 
 const applicantUrl = (name) => `/desk/Job Applicant/update?name=${encodeURIComponent(name)}`;
@@ -85,13 +86,31 @@ const SLOTS = { areas_of_interest: AreasPicker };
  * renders this same component and injects the honeypot, captcha and Send
  * button as children.
  */
+/**
+ * A video interview with the applicant (the meet app, when it is installed
+ * here): a Meeting for this application, with the guest link emailed to them.
+ */
+const interviewUrl = (getValue) => `/desk/Meeting/create?${new URLSearchParams({
+  title: `Interview — ${getValue('full_name') || getValue('name')}`,
+  guest_name: getValue('full_name') || '',
+  guest_email: getValue('email') || '',
+  document: 'Staffing Applicant',
+  document_name: getValue('name'),
+}).toString()}`;
+
 export default function StaffingApplicantForm({ children }) {
   const { getValue } = useForm();
+  const { Document } = useDocument() || {};
   const applicant = getValue('job_applicant');
+  // A saved application in the desk (the website form renders this component too).
+  const saved = Document?.meta?.action === 'update' && !Document?.isNew && !!getValue('name');
 
-  const actions = applicant ? {
-    openApplicant: { label: 'Open job applicant', icon: ExternalLink, to: applicantUrl(applicant), group: 'open' },
-  } : {};
+  const actions = {
+    ...(applicant ? { openApplicant: { label: 'Open job applicant', icon: ExternalLink, to: applicantUrl(applicant), group: 'open' } } : {}),
+    ...(saved && award('Meeting', 'create') ? {
+      videoInterview: { label: 'Video interview', icon: Video, to: interviewUrl(getValue), inModal: true },
+    } : {}),
+  };
 
   return <FormLayout slots={SLOTS} actions={actions}>{children}</FormLayout>;
 }
