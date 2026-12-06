@@ -5,7 +5,7 @@ import { useFormValues } from '@form-context';
 import { useDocument, useViewOptions } from '@loopar/document';
 import { loopar } from 'loopar';
 import { Check, ExternalLink, Video } from 'lucide-react';
-import { award } from '@context/auth-context';
+import { award } from '@context/permissions';
 import { cn } from '@cn/lib/utils';
 
 const applicantUrl = (name) => `/desk/Job Applicant/update?name=${encodeURIComponent(name)}`;

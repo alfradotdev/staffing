@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { loopar, CHILD_POSITION_COLUMN } from "loopar";
-import { bootTestTenant } from "loopar/testing.js";
+import { bootTestTenant } from "loopar/testing";
 
 /*
  * Staffing on the core Customer: a Staffing Client keeps only its staffing
