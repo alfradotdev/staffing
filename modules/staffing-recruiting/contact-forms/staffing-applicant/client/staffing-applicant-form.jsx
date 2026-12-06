@@ -94,8 +94,9 @@ const interviewUrl = (getValue) => `/desk/Meeting/create?${new URLSearchParams({
   title: `Interview — ${getValue('full_name') || getValue('name')}`,
   guest_name: getValue('full_name') || '',
   guest_email: getValue('email') || '',
-  document: 'Staffing Applicant',
-  document_name: getValue('name'),
+  // The hiring pipeline is the Job Applicant: the interview belongs to it (date, interviewer, stage, evaluations).
+  document: getValue('job_applicant') ? 'Job Applicant' : 'Staffing Applicant',
+  document_name: getValue('job_applicant') || getValue('name'),
 }).toString()}`;
 
 export default function StaffingApplicantForm({ children }) {

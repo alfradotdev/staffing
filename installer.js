@@ -38,7 +38,7 @@ const CUSTOMERS_WORK = ['view', 'list', 'search', 'create', 'update'].flatMap(ac
  * manager (see #grantWorkflows).
  */
 const HIRING = [
-    ...work('Job Opening', 'Job Applicant', 'Employee', 'Employee Document'),
+    ...work('Job Opening', 'Job Applicant', 'Interview Evaluation', 'Employee', 'Employee Document'),
     {document: 'Job Applicant', action: 'transition'},
     ...read('Job Position', 'Employee Document Type'),
 ];
