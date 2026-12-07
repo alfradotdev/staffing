@@ -161,7 +161,7 @@ test("the portal home shows the Workforce card to customers with shifts", async 
 });
 
 test("an open board is told when its customers' shifts or station scans change, and only then", async () => {
-  const { RealtimeManager } = await import(path.join(root, "packages", "loopar", "core", "realtime", "RealtimeManager.js"));
+  const { RealtimeManager } = await import(path.join(root, "packages", "loopar", "core", "realtime", "RealtimeManager.ts"));
   const live = await imp("erp", "modules", "hr", "workforce-live.js");
   const original = RealtimeManager.emit;
   const sent = [];
