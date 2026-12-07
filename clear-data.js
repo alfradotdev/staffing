@@ -2,7 +2,7 @@
 
 /**
  * What staffing keeps derived from its transactions, reset after Clear data
- * (core/document/clear-data.js empties the records; this runs once it has).
+ * (core/document/clear-data.ts empties the records; this runs once it has).
  */
 
 import { loopar } from 'loopar';

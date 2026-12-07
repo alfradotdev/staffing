@@ -305,7 +305,7 @@ test("the update moves positions, settings, workers, documents, openings, applic
 
     // The agency's manager runs the erp's manager moves through its permissions; a supervisor doesn't.
     const { PermissionManager, workflowFor, invalidateWorkflows } = await import("loopar");
-    const { userTransitions } = await import(path.join(root, "packages", "loopar", "core", "document", "workflow.js"));
+    const { userTransitions } = await import(path.join(root, "packages", "loopar", "core", "document", "workflow.ts"));
     // What an earlier version wrote into the erp workflow is taken back by the update.
     await q()("Workflow Transition").where({ id: approve.id }).update({ allowed_roles: "ERP Manager, HR Manager, Staffing Manager" });
     invalidateWorkflows();
