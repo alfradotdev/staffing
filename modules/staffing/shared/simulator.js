@@ -24,7 +24,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { loopar, Op } from 'loopar';
-import { isoDate, addDays, mondayOf, parseDate, parseDateTime, toRows, round2 } from './utils.js';
+import { addDays, mondayOf, parseDateTime, toRows, round2, today, dayOf, wallInstant, zone } from './utils.js';
 import { createClient, clientCustomerName } from './clients.js';
 import { ensureWorker } from './workers.js';
 
@@ -82,7 +82,6 @@ function siteConfig(tenant) {
 /** Stable number in [0, 1) for `key`. */
 const rand = (key) => crypto.createHash('sha1').update(String(key)).digest().readUInt32BE(0) / 2 ** 32;
 const between = (key, min, max) => min + rand(key) * (max - min);
-const at = (date, time) => new Date(`${date}T${time}`);
 
 /* --------------------------------------------------------------- setup */
 
@@ -97,6 +96,7 @@ const emailOf = (person) => `${person.toLowerCase().replace(/[^a-z]+/g, '.')}@si
 
 /** The demo client, its location, positions, station and workers (created once). */
 export async function ensureDemo() {
+  await zone();
   let created = false;
   let [customer] = await loopar.db.getAll('Customer', ['name'], { customer_name: DEMO.company });
   let [client] = customer ? await loopar.db.getAll('Staffing Client', ['name'], { customer: customer.name }) : [];
@@ -156,7 +156,7 @@ export async function ensureDemo() {
       let [employee] = await loopar.db.getAll('Employee', ['name'], { email });
       const name = employee?.name || await createEmployee({
         full_name: person, email, status: 'Active', employment_type: 'Full-time',
-        hire_date: addDays(isoDate(new Date()), -60), positions: [{ job_position: p.name }],
+        hire_date: addDays(today(), -60), positions: [{ job_position: p.name }],
       });
       await ensureWorker(name, { home_site: site.name, languages: 'English' });
       workers[p.name].push(name);
@@ -251,7 +251,7 @@ async function produce(demo, date, now) {
     { parent_document: 'Shift', parent_id: { [Op.in]: shifts.map((s) => s.id) } });
 
   // The day's units, overnight ones included (they finish the next morning).
-  const dayStart = parseDate(date);
+  const dayStart = wallInstant(date);
   const stored = await loopar.db.getAll('Staffing Unit Event', ['unit', 'stage'], {
     station: demo.station,
     event_at: { [Op.between]: [loopar.dateUtils.getDateTime(dayStart, 'DB'), loopar.dateUtils.getDateTime(new Date(dayStart.getTime() + 2 * 86400000 - 1000), 'DB')] },
@@ -309,8 +309,9 @@ async function recordSimulatedEvent(demo, { unit, stage, final, at: when, worker
 
 /** One step of the simulation at `now`: the demo data, then the week so far. Returns a short summary. */
 export async function simulateActivity(now = new Date()) {
+  await zone();
   const demo = await ensureDemo();
-  const todayDate = isoDate(now);
+  const todayDate = dayOf(now);
   let seats = 0;
   let events = 0;
   for (let date = mondayOf(todayDate); date <= todayDate; date = addDays(date, 1)) {

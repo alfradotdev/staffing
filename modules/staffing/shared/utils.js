@@ -1,6 +1,6 @@
 'use strict';
 
-import { loopar } from 'loopar';
+import { loopar, siteTimeZone, currentTimeZone, wallToInstant, instantToWall } from 'loopar';
 
 /** Child-table value (array or JSON string) as an array of rows. */
 export const toRows = (v) => {
@@ -19,11 +19,23 @@ export const num = (v, fallback = 0) => {
 
 export const round2 = (n) => Math.round(n * 100) / 100;
 
-/** Today as YYYY-MM-DD (local date). */
-export const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/*
+ * Dates and timestamps are the business's wall clock (the Company's time
+ * zone), not the server's. `zone()` loads it once per request or job; the
+ * sync helpers read it from the cache (currentTimeZone).
+ */
+
+/** Loads the Company time zone (call once at an entry point before the sync helpers). */
+export const zone = () => siteTimeZone();
+
+/** Today as YYYY-MM-DD in the Company's time zone. */
+export const today = () => instantToWall(new Date(), currentTimeZone()).slice(0, 10);
+
+/** The Company's calendar day (YYYY-MM-DD) of instant `date`. */
+export const dayOf = (date) => instantToWall(date, currentTimeZone()).slice(0, 10);
+
+/** The instant of wall time `date` (YYYY-MM-DD) + `time` in the Company's zone. */
+export const wallInstant = (date, time = '00:00:00') => wallToInstant(`${date} ${time}`, currentTimeZone());
 
 /** Staffing Settings value, or `fallback` when unset. */
 export async function setting(field, fallback = null) {
@@ -62,13 +74,8 @@ export const mondayOf = (v) => {
   return isoDate(d);
 };
 
-/** 'YYYY-MM-DD HH:mm:ss' (DB date_time) or ISO → Date, or null. */
-export const parseDateTime = (v) => {
-  if (!v) return null;
-  if (v instanceof Date) return v;
-  const d = new Date(String(v).replace(' ', 'T'));
-  return isNaN(d.getTime()) ? null : d;
-};
+/** A stored date_time ('YYYY-MM-DD HH:mm:ss', the Company's wall clock), an ISO instant or a Date → Date, or null. */
+export const parseDateTime = (v) => (v ? wallToInstant(v, currentTimeZone()) : null);
 
 /** Hours between two Dates, two decimals. */
 export const hoursBetween = (a, b) => round2((b - a) / 3600000);

@@ -9,7 +9,7 @@
  */
 
 import { loopar, Op } from 'loopar';
-import { num, round2, addDays, mondayOf, parseDate, parseDateTime, childRows } from './utils.js';
+import { num, round2, addDays, mondayOf, parseDate, parseDateTime, wallInstant, zone, today, childRows } from './utils.js';
 
 const isOn = (v) => [1, '1', true, 'true'].includes(v);
 const dbTime = (d) => loopar.dateUtils.getDateTime(d, 'DB');
@@ -36,17 +36,19 @@ async function stageTargets(names) {
 }
 
 /** Panels of the production at the sites of `customers` on `date` (none when they have no station). */
-export async function productionPanels({ customers, location = null, date, now = new Date() }) {
+export async function productionPanels({ customers, location = null, date = null, now = new Date() }) {
+  await zone();
+  date = date || today();
   const sites = await sitesOfCustomers(customers, location);
   if (!sites.length) return [];
   const stations = await loopar.db.getAll('Staffing Station', ['name'], { site: { [Op.in]: sites } });
   if (!stations.length) return [];
 
-  const dayStart = parseDate(date);
+  const dayStart = wallInstant(date);
   const monday = mondayOf(date);
   const events = await loopar.db.getAll('Staffing Unit Event',
     ['unit', 'stage', 'process', 'event_at', 'is_final', 'minutes_since_previous'],
-    { site: { [Op.in]: sites }, event_at: { [Op.gte]: dbTime(parseDate(monday)) } });
+    { site: { [Op.in]: sites }, event_at: { [Op.gte]: dbTime(wallInstant(monday)) } });
 
   const at = (e) => parseDateTime(e.event_at);
   const upToNow = events.filter((e) => at(e) && at(e) <= now);
@@ -78,10 +80,10 @@ export async function productionPanels({ customers, location = null, date, now =
 
   const week = Array.from({ length: 7 }, (_, i) => {
     const d = addDays(monday, i);
-    const from = parseDate(d);
-    const to = parseDate(addDays(d, 1));
+    const from = wallInstant(d);
+    const to = wallInstant(addDays(d, 1));
     const units = new Set(upToNow.filter((e) => isOn(e.is_final) && at(e) >= from && at(e) < to).map((e) => e.unit));
-    return { label: from.toLocaleDateString('en-US', { weekday: 'short' }), value: units.size, highlight: d === date };
+    return { label: parseDate(d).toLocaleDateString('en-US', { weekday: 'short' }), value: units.size, highlight: d === date };
   });
 
   const panels = [{

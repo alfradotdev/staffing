@@ -2,7 +2,7 @@
 
 import crypto from 'crypto';
 import { loopar, Op } from 'loopar';
-import { addDays, today, num, toRows, parseDateTime, childRows, round2 } from './utils.js';
+import { addDays, today, zone, wallInstant, num, toRows, parseDateTime, childRows, round2 } from './utils.js';
 import { sha256, requestOrigin, kioskPath } from './kiosk.js';
 import { workerNames, workerWithEmployee } from './workers.js';
 
@@ -164,6 +164,7 @@ export async function identifyWorker(station, badge) {
 
 /** The shift at `site` the worker is Checked In to right now, if any. */
 async function activeShift(worker, site) {
+  await zone();
   const date = today();
   const location = await loopar.db.getValue('Staffing Site', 'customer_address', site, { ifNotFound: null });
   if (!location) return null;
@@ -200,6 +201,7 @@ export async function unitInfo(station, rawCode) {
 
 /** Record that `badge` moved unit `code` to `stage` at the station. */
 export async function recordEvent(station, { badge, code: rawCode, stage }) {
+  await zone();
   const who = await identifyWorker(station, badge);
   const code = normalizeCode(rawCode);
   if (code.length < 3) loopar.throw('Scan a unit number, plate or VIN.');
@@ -241,7 +243,8 @@ export async function recordEvent(station, { badge, code: rawCode, stage }) {
 
 /** Today at this station: units per stage and per worker, finished units and average cycle. */
 export async function stationToday(station) {
-  const start = new Date(); start.setHours(0, 0, 0, 0);
+  await zone();
+  const start = wallInstant(today());
   const events = await loopar.db.getAll('Staffing Unit Event', ['unit', 'stage', 'worker', 'event_at', 'is_final', 'minutes_since_previous'],
     { station: station.name, event_at: { [Op.gte]: loopar.dateUtils.getDateTime(start, 'DB') } });
   const byStage = {};
