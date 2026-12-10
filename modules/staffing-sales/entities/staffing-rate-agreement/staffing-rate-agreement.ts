@@ -26,6 +26,7 @@ const mdCell = (v?) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')
  * signed.
  */
 export default interface StaffingRateAgreement extends FieldsOf<typeof definition> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingRateAgreement> {} }
 
 export default class StaffingRateAgreement extends BaseDocument {
   /** Defaults of the contract created with the agreement: `{ title, valid_from }` (set before the first save). */

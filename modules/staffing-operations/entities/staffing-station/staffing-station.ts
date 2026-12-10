@@ -10,6 +10,7 @@ import type definition from './staffing-station.def.ts';
  * station receives, the wash bay washes, the exit station releases).
  */
 export default interface StaffingStation extends FieldsOf<typeof definition> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingStation> {} }
 
 export default class StaffingStation extends BaseDocument {
   constructor(props) {

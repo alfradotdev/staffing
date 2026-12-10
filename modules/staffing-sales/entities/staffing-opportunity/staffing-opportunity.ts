@@ -19,6 +19,7 @@ const CLOSED = ['Won', 'Lost'];
  * drafts the rate agreement.
  */
 export default interface StaffingOpportunity extends FieldsOf<typeof definition> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingOpportunity> {} }
 
 export default class StaffingOpportunity extends BaseDocument {
   /** Set by code that creates the record with its own name (no naming series). */

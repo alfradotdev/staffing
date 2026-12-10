@@ -18,6 +18,7 @@ import type definition from './staffing-client.def.ts';
  * lists) and the select search follow the Customer's `customer_name`.
  */
 export default interface StaffingClient extends FieldsOf<typeof definition> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingClient> {} }
 
 export default class StaffingClient extends BaseDocument {
   constructor(props) {

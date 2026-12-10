@@ -12,6 +12,7 @@ import type definition from './staffing-worker.def.ts';
  * its title and select search follow the employee's name.
  */
 export default interface StaffingWorker extends FieldsOf<typeof definition> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingWorker> {} }
 
 export default class StaffingWorker extends BaseDocument {
   /** Set by code that creates the record with its own name (no naming series). */

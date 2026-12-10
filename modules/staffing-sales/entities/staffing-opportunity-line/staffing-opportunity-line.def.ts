@@ -1,9 +1,4 @@
-// The entity's definition, written by the Loopar designer. Loopar runs the
-// definition below; what comes before it is types only.
-import type StaffingOpportunityLine from "./staffing-opportunity-line.ts";
-
-declare global { interface LooparDocuments { "Staffing Opportunity Line": StaffingOpportunityLine } }
-
+// The entity's definition, written by the Loopar designer.
 export default defineEntity({
   name: "Staffing Opportunity Line",
   module: "staffing-sales",
@@ -25,25 +20,17 @@ export default defineEntity({
     {
       node: "sol_1",
       element: INPUT,
-      data: { name: "parent_id", label: "Parent ID", type: "INTEGER", hidden: 1 },
+      data: { name: "parent_id", label: "Parent ID", hidden: 1, format: "int" },
     },
     {
       node: "sol_2",
       element: INPUT,
-      data: { name: "parent_document", label: "Parent Entity", type: "VARCHAR", hidden: 1 },
+      data: { name: "parent_document", label: "Parent Entity", hidden: 1 },
     },
     {
       node: "sol_3",
       element: INPUT,
-      data: {
-        name: "name",
-        label: "Name",
-        type: "VARCHAR",
-        required: 1,
-        unique: 1,
-        hidden: 1,
-        write_policy: "create_only",
-      },
+      data: { name: "name", label: "Name", required: 1, unique: 1, hidden: 1, write_policy: "create_only" },
     },
     {
       node: "sol_16",

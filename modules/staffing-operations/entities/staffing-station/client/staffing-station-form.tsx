@@ -7,6 +7,7 @@ import { useFormValues } from '@form-context';
 import { loopar } from 'loopar';
 import { Button } from '@cn/components/ui/button';
 import { Copy, MonitorSmartphone, TabletSmartphone } from 'lucide-react';
+import type definition from '../staffing-station.def.ts';
 
 /** Pairing link as a QR to scan with the station's tablet, plus the link itself. */
 function PairingDialog({ url, minutes }: Record<string, any>) {
@@ -51,7 +52,7 @@ function ago(ms?) {
  * date fields can't tell (an empty date_time is stored as the save time).
  */
 function DeviceStatus() {
-  const { getValue } = useForm();
+  const { getValue } = useForm<typeof definition>();
   const values: Record<string, any> = useFormValues() ?? {};
   const linkedAt = values.device_linked_at ?? getValue('device_linked_at');
   const seen = Number(values.last_seen_ts ?? getValue('last_seen_ts')) || 0;
@@ -96,7 +97,7 @@ const SLOTS = { device_status: DeviceStatus };
  * after) or "Link device" from any other device (single-use QR / link).
  */
 export default function StaffingStationForm() {
-  const { getValue } = useForm();
+  const { getValue } = useForm<typeof definition>();
   const name = getValue('name');
   const active = isOn(getValue('active'));
 

@@ -7,6 +7,7 @@ import { Link } from '@link';
 import { Button } from '@cn/components/ui/button';
 import { Copy, IdCard, Smartphone } from 'lucide-react';
 import { Barcode, printBarcodeCard } from '@loopar/tools/barcode';
+import type definition from '../staffing-worker.def.ts';
 
 function LinkDialog({ url, emailed, email }: Record<string, any>) {
   const copy = () => navigator.clipboard?.writeText(url).then(() => loopar.notify('Link copied.'));
@@ -33,7 +34,7 @@ const SEAT_TONE = {
 
 /** The worker's shifts (the erp schedule of its employee), past week to two weeks ahead. */
 function WorkerShifts() {
-  const { getValue } = useForm();
+  const { getValue } = useForm<typeof definition>();
   const name = getValue('name');
   const [shifts, setShifts] = useState(null);
 
@@ -83,7 +84,7 @@ const SLOTS = { worker_shifts: WorkerShifts };
  * own fields, and its record name is the employee's.
  */
 export default function StaffingWorkerForm() {
-  const { getValue } = useForm();
+  const { getValue } = useForm<typeof definition>();
   const name = getValue('name');
   // The badge and the phone clock are the employee's (erp): the worker shares its code.
   const badge = getValue('employee__badge_code');

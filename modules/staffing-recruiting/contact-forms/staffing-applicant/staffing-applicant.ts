@@ -20,6 +20,7 @@ const publishedOpenings = async () => (await loopar.api('Job Opening')).publishe
  * applicant is hired, makes the new Employee a Staffing Worker.
  */
 export default interface StaffingApplicant extends FieldsOf<typeof definition, ContactFormOwnFields> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingApplicant> {} }
 
 export default class StaffingApplicant extends ContactFormBase {
   constructor(props) {

@@ -7,6 +7,7 @@ import { useDocument, useViewOptions } from '@loopar/document';
 import { loopar } from 'loopar';
 import { Check, ExternalLink } from 'lucide-react';
 import { cn } from '@cn/lib/utils';
+import type definition from '../staffing-inquiry.def.ts';
 
 const opportunityUrl = (name?) => `/desk/Staffing Opportunity/update?name=${encodeURIComponent(name)}`;
 // Not a Service record: stored as is, for needs outside the published services.
@@ -21,7 +22,7 @@ const splitNames = (v?) => String(v || '').split(',').map((s) => s.trim()).filte
  * and hydration match.
  */
 function ServicesPicker({ data = {} }: Record<string, any>) {
-  const { getValue, setValue } = useForm();
+  const { getValue, setValue } = useForm<typeof definition>();
   const { Document } = useDocument();
   const { readOnly } = useViewOptions();
   // Read-only view, or a submitted website record (the server flags the field).
@@ -136,7 +137,7 @@ const SLOTS = { services: ServicesPicker };
  * Send button as children.
  */
 export default function StaffingInquiryForm({ children }: Record<string, any>) {
-  const { getValue } = useForm();
+  const { getValue } = useForm<typeof definition>();
   const opportunity = getValue('opportunity');
 
   const actions = opportunity

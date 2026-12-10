@@ -9,6 +9,7 @@ import type definition from './staffing-inquiry.def.ts';
 const splitNames = (v?) => String(v || '').split(',').map(s => s.trim()).filter(Boolean);
 
 export default interface StaffingInquiry extends FieldsOf<typeof definition, ContactFormOwnFields> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingInquiry> {} }
 
 export default class StaffingInquiry extends ContactFormBase {
   /** Model methods the workflow may run (see Workflow: Staffing Inquiry). */

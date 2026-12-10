@@ -8,6 +8,7 @@ import { Check, ExternalLink, Video } from 'lucide-react';
 import { award } from '@context/permissions';
 import { cn } from '@cn/lib/utils';
 import { useEffect, useState } from 'react';
+import type definition from '../staffing-applicant.def.ts';
 
 const applicantUrl = (name?) => `/desk/Job Applicant/update?name=${encodeURIComponent(name)}`;
 const splitValues = (v?) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -36,7 +37,7 @@ function useOpenings(Document?) {
  * stored comma-separated by name. Read-only views show the picked ones.
  */
 function PositionsPicker({ data = {} }: Record<string, any>) {
-  const { setValue } = useForm();
+  const { setValue } = useForm<typeof definition>();
   const { Document } = useDocument();
   const { readOnly } = useViewOptions();
   const readMode = (readOnly ?? Document?.readOnly) === true || [1, '1', true].includes(data.readonly);
@@ -125,7 +126,7 @@ const interviewUrl = (getValue?) => `/desk/Meeting/create?${new URLSearchParams(
 }).toString()}`;
 
 export default function StaffingApplicantForm({ children }: Record<string, any>) {
-  const { getValue } = useForm();
+  const { getValue } = useForm<typeof definition>();
   const { Document }: Record<string, any> = useDocument() || {};
   const applicant = getValue('job_applicant');
   // A saved application in the desk (the website form renders this component too).

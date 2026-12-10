@@ -11,6 +11,7 @@ import type definition from './staffing-site.def.ts';
  * (selects, prints, lists) and its select search follow the location title.
  */
 export default interface StaffingSite extends FieldsOf<typeof definition> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingSite> {} }
 
 export default class StaffingSite extends BaseDocument {
   constructor(props) {

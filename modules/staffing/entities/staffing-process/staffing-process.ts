@@ -6,6 +6,7 @@ import type definition from './staffing-process.def.ts';
 
 /** Stages a unit (a vehicle) moves through at the stations, in order. */
 export default interface StaffingProcess extends FieldsOf<typeof definition> {}
+declare global { interface LooparDocuments extends Record<(typeof definition)["name"], StaffingProcess> {} }
 
 export default class StaffingProcess extends BaseDocument {
   constructor(props) {

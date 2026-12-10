@@ -1,9 +1,4 @@
-// The entity's definition, written by the Loopar designer. Loopar runs the
-// definition below; what comes before it is types only.
-import type StaffingApplicant from "./staffing-applicant.ts";
-
-declare global { interface LooparDocuments { "Staffing Applicant": StaffingApplicant } }
-
+// The entity's definition, written by the Loopar designer.
 export default defineEntity({
   name: "Staffing Applicant",
   module: "staffing-recruiting",
@@ -21,7 +16,6 @@ export default defineEntity({
           data: {
             name: "name",
             label: "Name",
-            type: "VARCHAR",
             required: 1,
             unique: 1,
             in_list_view: 1,
@@ -333,7 +327,7 @@ Spam`,
             {
               node: "cfb_env_app",
               element: INPUT,
-              data: { name: "app", label: "App", type: "text", read_only: 1, in_list_view: 1, searchable: 1 },
+              data: { name: "app", label: "App", read_only: 1, in_list_view: 1, searchable: 1 },
             },
             {
               node: "cfb_env_submitted",
@@ -350,22 +344,22 @@ Spam`,
             {
               node: "cfb_env_score",
               element: INPUT,
-              data: { name: "spam_score", label: "Spam Score", type: "number", read_only: 1 },
+              data: { name: "spam_score", label: "Spam Score", read_only: 1, format: "int" },
             },
             {
               node: "cfb_env_reasons",
               element: INPUT,
-              data: { name: "spam_reasons", label: "Spam Reasons", type: "text", read_only: 1 },
+              data: { name: "spam_reasons", label: "Spam Reasons", read_only: 1 },
             },
             {
               node: "cfb_env_email",
               element: INPUT,
-              data: { name: "normalized_email", label: "Normalized Email", type: "text", read_only: 1, searchable: 1 },
+              data: { name: "normalized_email", label: "Normalized Email", read_only: 1, searchable: 1 },
             },
             {
               node: "cfb_env_ip",
               element: INPUT,
-              data: { name: "ip_address", label: "IP Address", type: "text", read_only: 1 },
+              data: { name: "ip_address", label: "IP Address", read_only: 1 },
             },
           ],
         },

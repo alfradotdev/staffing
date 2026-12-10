@@ -1,9 +1,4 @@
-// The entity's definition, written by the Loopar designer. Loopar runs the
-// definition below; what comes before it is types only.
-import type StaffingSettings from "./staffing-settings.ts";
-
-declare global { interface LooparDocuments { "Staffing Settings": StaffingSettings } }
-
+// The entity's definition, written by the Loopar designer.
 export default defineEntity({
   name: "Staffing Settings",
   module: "staffing",
