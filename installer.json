@@ -1,7 +1,7 @@
 {
   "App": {
     "name": "staffing",
-    "version": "1.20.3",
+    "version": "1.29.0",
     "requires": [
       "erp"
     ]
@@ -19,7 +19,7 @@
     "App:staffing": {
       "name": "staffing",
       "description": "Staffing — Fleet & operations staffing (demo)",
-      "version": "1.19.0",
+      "version": "1.29.0",
       "autor": "alfredrz2012@gmail.com",
       "icon": "Bus",
       "logo": "",
@@ -73,9 +73,6 @@
     "Entity:Entity": {
       "__app__": "loopar"
     },
-    "Entity:Staffing Position": {
-      "__root__": "/apps/staffing/modules/staffing/entities/staffing-position"
-    },
     "Entity:Staffing Process": {
       "__root__": "/apps/staffing/modules/staffing/entities/staffing-process"
     },
@@ -110,12 +107,15 @@
     "Page Builder:Staffing Station Kiosk": {
       "__root__": "/apps/staffing/modules/staffing-operations/pages/staffing-station-kiosk"
     },
+    "Page Builder:Operations Manager": {
+      "__root__": "/apps/staffing/modules/staffing-operations/pages/operations-manager"
+    },
     "Builder:Contact Form Builder": {
       "__app__": "loopar"
     },
     "Module:staffing-recruiting": {
       "name": "staffing-recruiting",
-      "description": "Recruiting",
+      "description": "Workforce",
       "app_name": "staffing",
       "icon": "UserSearch",
       "in_sidebar": 1
@@ -315,7 +315,6 @@
   },
   "postInstaller": {
     "App:staffing": "link",
-    "Entity:Staffing Position": "link",
     "Entity:Staffing Process": "link",
     "Entity:Staffing Process Stage": "link",
     "Entity:Staffing Settings": "link",
