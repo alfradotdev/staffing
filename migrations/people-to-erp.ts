@@ -101,7 +101,7 @@ async function movePositions() {
     }
   }
   // From 1.29.0 the staffing position is no entity: 0006 drops its whole table.
-  if (!failed && loopar.getRef(POSITION, false)) await dropColumns(POSITION, columns);
+  if (!failed && loopar.getRef(POSITION)) await dropColumns(POSITION, columns);
   return failed;
 }
 

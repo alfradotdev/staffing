@@ -56,7 +56,7 @@ after(async () => { await t?.teardown(); });
 test("Staffing Worker extends Employee through `employee`", async () => {
   await as("Administrator", async () => {
     const info = await ext.extensionInfo("Staffing Worker");
-    assert.deepEqual(info, { entity: "Staffing Worker", base: "Employee", field: "employee", label: "Staffing", basePrefix: "employee" });
+    assert.deepEqual(info, { entity: "Staffing Worker", base: "Employee", field: "employee", label: "Staffing", list: "all", first: "base", basePrefix: "employee" });
     assert.equal(await ext.extensionInfo("Employee"), null);
     assert.deepEqual((await ext.extensionsOf("Employee")).map((e) => e.entity), ["Staffing Worker"]);
   });
