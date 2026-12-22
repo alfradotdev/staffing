@@ -347,7 +347,7 @@ export default defineEntity({
               element: SHORTCUT,
               data: {
                 label: "Settings",
-                description: "Company, billing and attendance",
+                description: "Email for new website inquiries",
                 url: "/desk/Staffing Settings/update",
                 icon: "Settings",
               },
@@ -358,5 +358,5 @@ export default defineEntity({
     },
     { node: "sth_40", element: MODULE_CARDS, data: { label: "Modules" } },
   ],
-  __ENTITY__: "Desk Page Builder",
+  __ENTITY__: "Dashboard Builder",
 });

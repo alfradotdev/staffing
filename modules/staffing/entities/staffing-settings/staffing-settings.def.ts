@@ -19,38 +19,6 @@ export default defineEntity({
   resources: [],
   doc_structure: [
     {
-      node: "sse_f_8",
-      element: PANEL,
-      data: {
-        label: "Field attendance",
-        title: "Field attendance",
-        variant: "solid",
-        rounded: "lg",
-        padding: "lg",
-        bg_color: "card",
-        bg_opacity: "100",
-        border_color: "border",
-        border_opacity: "100",
-        border_width: "1",
-        glow_color: "none",
-        backdrop_blur: false,
-        hoverable: false,
-        focusable: false,
-      },
-      elements: [
-        {
-          node: "sse_f_7",
-          element: ROW,
-          data: { layout: "[33,33,33]" },
-          elements: [
-            { node: "sse_f_4", element: COL, data: {}, elements: [] },
-            { node: "sse_f_5", element: COL, data: {}, elements: [] },
-            { node: "sse_f_6", element: COL, data: {}, elements: [] },
-          ],
-        },
-      ],
-    },
-    {
       node: "sse_22",
       element: PANEL,
       data: {

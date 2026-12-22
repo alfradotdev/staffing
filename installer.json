@@ -1,13 +1,13 @@
 {
   "App": {
     "name": "staffing",
-    "version": "1.29.0",
+    "version": "1.30.2",
     "requires": [
       "erp"
     ]
   },
   "documents": {
-    "Builder:Desk Page Builder": {
+    "Builder:Dashboard Builder": {
       "__app__": "loopar"
     },
     "Entity:Module": {
@@ -19,7 +19,7 @@
     "App:staffing": {
       "name": "staffing",
       "description": "Staffing — Fleet & operations staffing (demo)",
-      "version": "1.29.0",
+      "version": "1.30.2",
       "autor": "alfredrz2012@gmail.com",
       "icon": "Bus",
       "logo": "",
@@ -55,17 +55,14 @@
       "icon": "Settings",
       "in_sidebar": 1
     },
-    "Desk Page Builder:Staffing Help": {
-      "__root__": "/apps/staffing/modules/staffing/desk-pages/staffing-help"
-    },
     "Entity:Menu Item": {
       "__app__": "loopar"
     },
     "Entity:Menu Action": {
       "__app__": "loopar"
     },
-    "Desk Page Builder:Staffing Home": {
-      "__root__": "/apps/staffing/modules/staffing/desk-pages/staffing-home"
+    "Dashboard Builder:Staffing Home": {
+      "__root__": "/apps/staffing/modules/staffing/dashboards/staffing-home"
     },
     "Entity:Resources": {
       "__app__": "loopar"
@@ -89,8 +86,8 @@
       "icon": "CalendarClock",
       "in_sidebar": 1
     },
-    "Desk Page Builder:Staffing Operations": {
-      "__root__": "/apps/staffing/modules/staffing-operations/desk-pages/staffing-operations"
+    "Dashboard Builder:Staffing Operations": {
+      "__root__": "/apps/staffing/modules/staffing-operations/dashboards/staffing-operations"
     },
     "Entity:Staffing Station": {
       "__root__": "/apps/staffing/modules/staffing-operations/entities/staffing-station"
@@ -103,6 +100,9 @@
     },
     "Builder:Page Builder": {
       "__app__": "loopar"
+    },
+    "Page Builder:Staffing Help": {
+      "__root__": "/apps/staffing/modules/staffing/pages/staffing-help"
     },
     "Page Builder:Staffing Station Kiosk": {
       "__root__": "/apps/staffing/modules/staffing-operations/pages/staffing-station-kiosk"

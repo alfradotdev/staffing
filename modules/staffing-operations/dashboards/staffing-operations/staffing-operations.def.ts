@@ -253,5 +253,5 @@ export default defineEntity({
       ],
     },
   ],
-  __ENTITY__: "Desk Page Builder",
+  __ENTITY__: "Dashboard Builder",
 });
